@@ -203,7 +203,7 @@ def home():
 
     html = html.replace(
         "Caut global varianta pentru COTA '+esc(t)+'",
-        "Caut cea mai sigură combinație în limitele alese",
+        "Verific meciurile și filtrele alese",
         1,
     )
     html = html.replace(

@@ -116,11 +116,26 @@ function renderBacktest(result){
  const s=result.summary||{},rows=result.daily||[];let h='<div class="bt-summary">';
  h+='<div class="bt-stat"><b>'+btEsc(s.ticket_odds_requested)+'</b><span>Cotă dorită</span></div>';
  h+='<div class="bt-stat"><b>'+btEsc(s.average_actual_odds)+'</b><span>Cotă medie obținută</span></div>';
- h+='<div class="bt-stat"><b>'+btEsc(s.hit_rate)+'%</b><span>Hit-rate bilete</span></div>';
+ h+='<div class="bt-stat"><b>'+(s.wins+s.losses?btEsc(s.hit_rate)+'%':'—')+'</b><span>Hit-rate bilete</span></div>';
  h+='<div class="bt-stat"><b>'+btEsc(s.wins)+'/'+btEsc(s.tickets)+'</b><span>Bilete câștigate</span></div>';
  h+='<div class="bt-stat"><b>'+btEsc(s.profit)+' lei</b><span>Profit la 100 lei/bilet</span></div>';
- h+='<div class="bt-stat"><b>'+btEsc(s.roi)+'%</b><span>ROI</span></div></div>';
+ h+='<div class="bt-stat"><b>'+(s.tickets?btEsc(s.roi)+'%':'—')+'</b><span>ROI</span></div></div>';
  h+='<div class="panel"><div class="meta"><span>'+btEsc(s.days_requested)+' zile</span><span>'+btEsc(s.fixtures_seen)+' meciuri găsite</span><span>'+btEsc(s.fixtures_analyzed)+' analizate</span><span>'+btEsc(s.no_ticket_days)+' zile fără bilet</span><span>'+btEsc(s.truncated_days)+' zile limitate la 50 meciuri</span></div></div>';
+ h+='<div class="panel"><div class="meta">Fără preț utilizabil • '+btEsc(s.unavailable_prices)+' · Istoric insuficient • '+btEsc(s.insufficient_history)+' · Erori de încărcare • '+btEsc((s.api_errors||[]).length)+'</div>';
+ if(!s.tickets)h+='<p>Nu există bilete evaluate pentru acest interval.</p>';
+ else h+='<h3>Estimări și rezultate</h3><p>Procentul selecțiilor cu profit, inclusiv câștigurile parțiale. Rambursările integrale sunt incluse în numărul total. Eșantioanele mici pot fi înșelătoare.</p>';
+ for(const [key,title] of [['bands','Probabilități'],['markets','Piețe'],['leagues','Ligi']]){
+  const group=Object.entries((s.calibration||{})[key]||{});
+  if(!group.length)continue;
+  h+='<details '+(key==='bands'?'open':'')+'><summary style="font-size:14px;padding:12px 0">'+title+'</summary>';
+  for(const [label,v] of group){
+   h+='<div style="padding:10px 0;border-top:1px solid #244832;font-size:13px"><b>'+btEsc(label)+'</b> · '+btEsc(v.n)+' selecții<div class="meta">Estimat '+btEsc(v.predicted)+'% · Observat '+btEsc(v.observed)+'%</div>';
+   for(const [k,color] of [['predicted','#8aacdf'],['observed','#65dc99']])h+='<div style="margin-top:5px;background:#233b30"><div style="height:5px;background:'+color+';width:'+Number(v[k])+'%"></div></div>';
+   h+='</div>';
+  }
+  h+='</details>';
+ }
+ h+='</div>';
  h+='<div class="bt-table-wrap"><table class="bt-table"><thead><tr><th>Data</th><th>Cotă dorită</th><th>Cotă obținută</th><th>Selecții</th><th>Rezultat</th><th>Profit</th><th>Bilet</th></tr></thead><tbody>';
  for(const d of rows){
   const legs=(d.leg_results||[]).map(q=>btEsc(q.match)+' — '+btEsc(q.selection)+' @'+btEsc(q.odds)+' ['+btEsc(q.score)+']').join('<br>');

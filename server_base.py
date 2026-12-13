@@ -282,9 +282,9 @@ function sportClass(m){
 }
 function risk(prob){
  const p=Number(prob||0);
- if(p>=72)return ['SAFE','safe'];
- if(p>=64)return ['SOLID','solid'];
- return ['RISK','risk'];
+ if(p>=72)return ['≥ 72%','safe'];
+ if(p>=64)return ['64–72%','solid'];
+ return ['< 64%','risk'];
 }
 function setSport(s,btn){
  currentSport=s;
@@ -326,6 +326,7 @@ async function go(t,btn){
    h+='<div class="panel"><div class="meta"><b>MIX:</b><span>⚽ '+esc(x.sources.football||0)+'</span><span>🎾 '+esc(x.sources.tennis||0)+'</span><span>🏀 '+esc(x.sources.basketball||0)+'</span></div></div>';
   }
 
+  if(x.insufficient_history)h+='<div class="panel">Istoric insuficient pentru '+esc(x.insufficient_history)+' meciuri. Sunt necesare cel puțin 6 rezultate pentru fiecare echipă.</div>';
   if(x.suggested_combo){
    const c=x.suggested_combo,ok=!!c.target_met;
    h+='<div class="section-title"><h2>Bilet recomandat</h2><span>'+esc(x.date)+' → '+esc(x.period_end)+'</span></div>';
@@ -333,7 +334,7 @@ async function go(t,btn){
    h+='<div class="ticket-head"><div><div class="ticket-label">'+esc(sportName)+' • COTA '+esc(t)+' • BEST BUILD</div><div class="ticket-odds">'+esc(c.combined_odds)+'</div></div>';
    h+='<div class="pill '+(ok?'good':'warn')+'">'+(ok?'● ȚINTĂ ATINSĂ':'● VARIANTĂ APROPIATĂ')+'</div></div>';
    h+='<div class="ticket-metrics">';
-   h+='<div class="metric"><b>'+esc(c.estimated_joint_probability)+'%</b><span>Prob. comună</span></div>';
+   h+='<div class="metric"><b>'+esc(c.estimated_joint_probability)+'%</b><span>Toate pe plus¹</span></div>';
    h+='<div class="metric"><b>'+esc(c.matches.length)+'</b><span>Selecții</span></div>';
    h+='<div class="metric"><b>'+esc(c.average_leg_odds)+'</b><span>Cotă medie</span></div>';
    h+='</div><div class="legs">';
@@ -343,12 +344,12 @@ async function go(t,btn){
     h+='<div class="pick">'+esc(m.selection)+'</div>';
     h+='<div class="meta"><span class="badge '+rr[1]+'">'+rr[0]+'</span>';
     if(m.sport){const sc=sportClass(m);h+='<span class="badge '+sc+'">'+esc(sc.toUpperCase())+'</span>';}
-    h+='<span>'+esc(pp)+'% conservator</span>';
+    h+='<span>'+esc(pp)+'% estimat</span>';
     if(m.bookmaker)h+='<span>'+esc(m.bookmaker)+'</span>';
     if(m.kickoff)h+='<span>'+esc(fmtDate(m.kickoff))+'</span>';
     h+='</div></article>';
    }
-   h+='</div></section>';
+   h+='</div><div class="meta">¹ Estimare pentru toate selecțiile pe plus, presupunând că rezultatele sunt independente.</div></section>';
   }else{
    h+='<div class="section-title"><h2>Bilet recomandat</h2></div>';
    h+='<div class="panel warn empty"><b>Nu există momentan o combinație suficient de apropiată de COTA '+esc(t)+'.</b>';
@@ -366,7 +367,12 @@ async function go(t,btn){
    if(m.home_xg!==undefined&&m.away_xg!==undefined)h+='<span>xG '+esc(m.home_xg)+' – '+esc(m.away_xg)+'</span>';
    if(b.bookmaker)h+='<span>'+esc(b.bookmaker)+'</span>';
    if(b.quote_count)h+='<span>'+esc(b.quote_count)+' surse</span>';
-   if(m.confidence)h+='<span>'+esc(m.confidence)+'</span>';
+   if(m.model_diagnostics){
+    const a=m.model_diagnostics;
+    h+='<span>Ultimele meciuri • '+esc(a.home_sample)+' gazde / '+esc(a.away_sample)+' oaspeți</span>';
+    h+='<span>Directe • '+esc(a.h2h_matches)+'</span><span>Acoperire '+esc(m.confidence)+'</span>';
+    if(b.refunded_stake_pct>0)h+='<span>Rambursare medie estimată • '+esc(b.refunded_stake_pct)+'% din miză</span>';
+   }else if(m.confidence)h+='<span>'+esc(m.confidence)+'</span>';
    h+='</div>';
    h+='<details><summary>Vezi toate piețele</summary><div class="markets">';
    for(const q of (m.markets||[])){

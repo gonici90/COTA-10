@@ -105,6 +105,7 @@ def install(engine, fd):
 
         # Reserve one slot for a fixture that had no usable bulk prices; full odds can
         # recover totals/AH/BTTS even when 1X2 is absent/incomplete.
+        no_rows = [r for r in no_rows if not r.get("model_diagnostics", {}).get("reason")]
         if detail_limit and no_rows:
             candidate = None
             for row in no_rows:
@@ -150,6 +151,8 @@ def install(engine, fd):
         rows.sort(key=lambda x: (x.get("best_market") or {}).get("recommendation_score", 0), reverse=True)
         combo, combo_diag = engine.build_combo(rows, target)
 
+        no_rows = [r for r in no_rows if (r.get("fixture_id") or
+                   (r["home"], r["away"], r["kickoff"])) not in replacements]
         return {
             "date": day,
             "days": days,
@@ -160,7 +163,8 @@ def install(engine, fd):
             "eligible": len(fs),
             "attempted": attempt,
             "analyzed": len(rows),
-            "without_usable_odds": max(0, attempt - len(rows)),
+            "without_usable_odds": len(no_rows),
+            "insufficient_history": attempt - len(rows) - len(errors) - len(no_rows),
             "no_odds_examples": [
                 {"fixture": x.get("fixture_id"), "match": str(x.get("home", "?")) + " - " + str(x.get("away", "?"))}
                 for x in no_rows[:20]

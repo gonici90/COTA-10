@@ -70,7 +70,10 @@ def _kickoff_ts(m):
         except ValueError:
             pass
         try:
-            return int(datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp())
+            dt = datetime.fromisoformat(v.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return int(dt.timestamp())
         except ValueError:
             pass
     return int(datetime.now(timezone.utc).timestamp())
@@ -139,6 +142,7 @@ def _has_prices(odds):
         "asian_handicap",
         "asian",
         "goal_line",
+        "goals", "total_goals",
         "goalline",
         "corner_line",
         "corner",
@@ -514,6 +518,7 @@ def _combo_candidates(rows, target):
             opts.append(
                 {
                     **p,
+                    "fixture_id": r.get("fixture_id"),
                     "home": r["home"],
                     "away": r["away"],
                     "kickoff": r.get("kickoff"),
@@ -645,6 +650,7 @@ def build_combo(rows, target):
             "max_leg_odds": round(max(x["bookmaker_odds"] for x in path), 2),
             "matches": [
                 {
+                    "fixture_id": x.get("fixture_id"),
                     "home": x["home"],
                     "away": x["away"],
                     "kickoff": x.get("kickoff"),

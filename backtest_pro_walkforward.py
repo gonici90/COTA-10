@@ -115,7 +115,7 @@ def _range_bounds(end_day):
 def _league_range(league, end_day):
     lid = int(league["id"])
     start_ts, end_ts = _range_bounds(end_day)
-    p = RANGE_CACHE / f"{end_day.isoformat()}-{TOTAL_RANGE_DAYS}d-{lid}.json"
+    p = RANGE_CACHE / f"v17-{end_day.isoformat()}-{TOTAL_RANGE_DAYS}d-{lid}.json"
     cached = _read(p)
     if isinstance(cached, dict) and isinstance(cached.get("matches"), list):
         return cached["matches"], True, int(cached.get("pages") or 0)
@@ -129,9 +129,12 @@ def _league_range(league, end_day):
         pages += 1; out.extend(rows)
         if not pag.get("has_more"):
             break
+    else:
+        raise ValueError("Istoric incomplet pentru această ligă")
     seen, uniq = set(), []
     for f in out:
         fid = f.get("id") or f.get("fixture_id")
+        fid = fid or (_day(f), _teams(f))
         if fid in seen:
             continue
         seen.add(fid); uniq.append(f)
@@ -146,9 +149,12 @@ def _day(f):
             return datetime.fromtimestamp(int(v), timezone.utc).date().isoformat()
     except Exception:
         pass
-    v = f.get("kickoff_utc") or f.get("kickoff") or f.get("date")
+    v = v or f.get("kickoff") or f.get("kickoff_utc") or f.get("date")
     try:
-        return datetime.fromisoformat(str(v).replace("Z", "+00:00")).astimezone(timezone.utc).date().isoformat()
+        dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).date().isoformat()
     except Exception:
         return None
 
@@ -174,7 +180,7 @@ def _score(f):
 
 
 def _load(job_id, days):
-    end_day = date.today() - timedelta(days=1)
+    end_day = datetime.now(timezone.utc).date() - timedelta(days=1)
     leagues = _choose_leagues()
     matches, api_pages, cache_hits, errors = [], 0, 0, []
     for idx, league in enumerate(leagues):
@@ -186,7 +192,10 @@ def _load(job_id, days):
                 job["progress"] = min(days - 1, int((idx / max(1, len(leagues))) * max(1, days // 3)))
         try:
             rows, cached, pages = _league_range(league, end_day)
-            matches.extend(rows)
+            for f in rows:
+                info = f.get('league')
+                info = info if isinstance(info, dict) else {'name': info or name}
+                matches.append(dict(f, league={**info, 'id': league['id']}))
             cache_hits += int(cached); api_pages += 0 if cached else pages
         except Exception as exc:
             errors.append({"league": name, "error": f"{type(exc).__name__}: {str(exc)[:180]}"})
@@ -197,7 +206,7 @@ def _load(job_id, days):
         if k in seen:
             continue
         seen.add(k); uniq.append(f)
-    uniq.sort(key=lambda f: (str(_day(f) or ""), int(f.get("kickoff_ts") or 0)))
+    uniq.sort(key=lambda f: (str(_day(f) or ""), market_engine._kickoff_ts(f)))
     return {"end_day": end_day, "leagues": leagues, "matches": uniq, "api_pages": api_pages, "cache_hits": cache_hits, "errors": errors}
 
 

@@ -410,6 +410,8 @@ def start(days, target):
     with JOBS_LOCK:
         running = next((jid for jid, j in JOBS.items() if j.get("status") == "running"), None)
         if running:
+            if (JOBS[running]["days"], JOBS[running]["target"]) != (days, target):
+                raise ValueError("Rulează deja o simulare cu alte setări. Reîncearcă după finalizare.")
             return running, False
         job_id = uuid.uuid4().hex[:12]
         JOBS[job_id] = {
