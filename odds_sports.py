@@ -422,6 +422,8 @@ def analyze_mix(day, target=10.0, days=4):
         rows.append(r)
     rows.extend(tennis.get("ranking") or [])
     rows.extend(basketball.get("ranking") or [])
+    for row in rows:
+        row['strict_ticket'] = True
     rows.sort(key=lambda x: x["best_market"]["recommendation_score"], reverse=True)
 
     combo, diag = market_engine.build_combo(rows, target)

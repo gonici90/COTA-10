@@ -83,6 +83,7 @@ class V17(unittest.TestCase):
         self.assertFalse(replay.archived_prices({'odds':{'1x2':{'current':{'home':2}}}}))
         self.assertEqual(replay.archived_prices(fixture(0)),PRICES)
 
+    @patch.object(engine, 'FOOTBALL_MIN', 0.53)
     def test_parity(self):
         result = simulate()
         row = live.analyze(engine,fixture(0),history(),PRICES)
@@ -96,7 +97,7 @@ class V17(unittest.TestCase):
     @patch.object(auto_data, "plan", return_value={"plan":"pro","bulk":True})
     def test_api(self, mock_plan):
         client = TestClient(server.app)
-        self.assertEqual(client.get('/health').json()['version'],'18.1')
+        self.assertEqual(client.get('/health').json()['version'],'19.0')
         self.assertIn('Estimări și rezultate',client.get('/').text)
         fs = [fixture(0),fixture(1,'Z','B'),dict(fixture(2),odds={}),dict(fixture(3),kickoff='invalid')]
         def provider(path,params):

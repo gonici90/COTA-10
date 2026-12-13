@@ -58,7 +58,8 @@ def has_custom_constraints(
 def _candidate_fixtures(rows, target, leg_odds_min=0, leg_odds_max=0):
     """Return at most one option set per event, respecting per-selection odds."""
     target = float(target)
-    leg_odds_min = _positive_float(leg_odds_min) or 1.02
+    strict = market_engine.strict_rows(rows)
+    leg_odds_min = _positive_float(leg_odds_min) or (1.01 if strict else 1.02)
     explicit_max = _positive_float(leg_odds_max)
 
     if target >= 50:
@@ -75,6 +76,8 @@ def _candidate_fixtures(rows, target, leg_odds_min=0, leg_odds_max=0):
     for row in rows:
         opts = []
         for pick in row.get("markets", []):
+            if strict and not market_engine.qualifies(pick):
+                continue
             try:
                 odd = float(pick.get("bookmaker_odds") or 0)
                 prob = float(pick.get("ticket_probability") or pick.get("probability") or 0) / 100.0
@@ -149,7 +152,7 @@ def build_combo(
         raise ValueError("Intervalul de cotă al biletului este invalid")
 
     fixtures = _candidate_fixtures(rows, target, leg_odds_min, leg_odds_max)
-    effective_leg_min = leg_odds_min or 1.02
+    effective_leg_min = leg_odds_min or (1.01 if market_engine.strict_rows(rows) else 1.02)
     effective_leg_max = leg_odds_max or default_leg_max
 
     diag = {

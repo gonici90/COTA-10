@@ -5,6 +5,7 @@ recent form, home/away scoring, league scoring environment, Elo and a small H2H 
 Bet365 prices are read only after prediction, to price markets / calculate EV / build tickets.
 """
 import math, time
+import football_markets
 from datetime import datetime, timezone
 
 import backtest_pro_walkforward as wf
@@ -163,18 +164,19 @@ def _append(out, name, p, odd, bookp, source):
     positive, win, refund = p if isinstance(p, tuple) else (p, p, 0.)
     if not all(math.isfinite(x) for x in (positive, win, refund, odd, bookp)):
         return
-    if odd <= 1.01 or win <= 0 or refund >= 1:
+    if odd <= 1.0 or win <= 0 or refund >= 1:
         return
     fair = (1 - refund) / win
     ev = win * odd + refund - 1
     suspicious = abs(1 / fair - bookp) > .30
     out.append(dict(market=name, probability=round(positive*100, 1),
-                    ticket_probability=round(positive*100, 2),
+                    ticket_probability=min(99.99 if positive >= .99 else 98.99, round(positive*100, 2)),
+                    model_fraction=positive,
                     raw_probability=round(positive*100, 1),
                     refunded_stake_pct=round(refund*100, 2),
                     book_probability=round(bookp*100, 1),
                     bookmaker_odds=round(odd, 2), fair_odds=round(fair, 2),
-                    ev=round(ev*100, 1), safe=positive>=.57 and not suspicious,
+                    ev=round(ev*100, 1), safe=positive>=.99 and not suspicious,
                     value=ev>=.02 and not suspicious, suspicious=suspicious, source=source,
                     recommendation_score=round(positive*100+max(-8,min(12,ev*100))*.08, 1)))
 
@@ -210,7 +212,9 @@ def analyze(engine, f, history, odds):
                     oh, bp[0], source)
             _append(picks, f'AH Away {-line:+g}', _handicap(g, -line, home=False),
                     oa, bp[1], source)
-    picks.sort(key=lambda x:(x['safe'],x['value'],x['ticket_probability'],x['recommendation_score']),reverse=True)
+    base['stat_lines'] = football_markets.expand(
+        engine, f, eligible_history(engine,f,history), model, odds, picks, _append, _settlement)
+    picks.sort(key=lambda x: (x['model_fraction'], x['recommendation_score']), reverse=True)
     usable=[x for x in picks if not x['suspicious']]
     base.update({'home_xg':round(model['lh'],2),'away_xg':round(model['la'],2),'confidence':'ridicată' if min(diag['home_sample'],diag['away_sample'])>=10 and min(diag['home_venue'],diag['away_venue'])>=3 else 'medie','markets':picks,'best_market':usable[0] if usable else None,'best_value':next((x for x in usable if x['value']),None)})
     return base

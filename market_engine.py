@@ -134,6 +134,9 @@ def _has_prices(odds):
     if not isinstance(odds, dict):
         return False
 
+    if isinstance(odds.get('goal_line_fixed'), list) and any(
+            _stage(q) for q in odds['goal_line_fixed']):
+        return True
     one = _stage(odds.get("1x2") or odds.get("match_winner"))
     if one and all((_num(one.get(k)) or 0) > 1.01 for k in ("home", "draw", "away")):
         return True
@@ -490,6 +493,22 @@ def _day_fixtures(day):
     return out
 
 
+FOOTBALL_MIN = .99
+
+
+def qualifies(pick):
+    # Filter using the unrounded probability, before any presentation rounding.
+    p = pick.get('model_fraction')
+    if p is None:
+        p = (_num(pick.get('ticket_probability') or pick.get('probability')) or 0)/100
+    return (FOOTBALL_MIN <= p <= 1 and not pick.get('suspicious')
+            and (_num(pick.get('bookmaker_odds')) or 0) > 1)
+
+
+def strict_rows(rows):
+    return any('model_diagnostics' in row or row.get('strict_ticket') for row in rows)
+
+
 def _combo_candidates(rows, target):
     target = float(target)
     fixtures = []
@@ -505,15 +524,18 @@ def _combo_candidates(rows, target):
     else:
         min_prob, max_odd = 0.57, 3.50
 
+    strict = strict_rows(rows)
     for r in rows:
         opts = []
         for p in r.get("markets", []):
+            if strict and not qualifies(p):
+                continue
             odd = _num(p.get("bookmaker_odds"))
             prob = _num(p.get("ticket_probability") or p.get("probability"))
             if odd is None or prob is None or p.get("suspicious"):
                 continue
             prob /= 100.0
-            if not (1.02 <= odd <= max_odd) or prob < min_prob:
+            if not ((1.01 if strict else 1.02) <= odd <= max_odd) or prob < min_prob:
                 continue
             opts.append(
                 {

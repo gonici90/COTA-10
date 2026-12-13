@@ -13,7 +13,8 @@ import market_engine as engine
 def archived_prices(f):
     markets = wf._inline_odds(f)
     return {key: value for key, value in markets.items()
-            if isinstance(value.get('closing') or value.get('opening'), dict)}
+            if (key == 'goal_line_fixed' and isinstance(value, list))
+            or (isinstance(value, dict) and isinstance(value.get('closing') or value.get('opening'), dict))}
 
 
 def replay_day(day, fixtures, history, target):
@@ -90,7 +91,7 @@ class Accuracy:
 
 def summary(days, target, daily, meta):
     s = reporting._summary(days, target, daily, meta, Accuracy(daily))
-    s.update(mode='V17', note='Simulare cu prețuri de deschidere sau închidere și filtre implicite.',
+    s.update(mode='V19', note='Simulare cu prețuri de deschidere sau închidere și filtre implicite.',
              unavailable_prices=sum(x['unavailable_prices'] for x in daily),
              insufficient_history=sum(x['insufficient_history'] for x in daily))
     return s

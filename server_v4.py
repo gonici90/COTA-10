@@ -115,6 +115,13 @@ def analyze(
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
+    if sport in ("football", "mix"):
+        result["minimum_probability"] = market_engine.FOOTBALL_MIN * 100
+        for row in result.get("ranking", []):
+            eligible = [p for p in row["markets"] if market_engine.qualifies(p)]
+            row["top_market"] = row["best_market"]
+            row["best_market"] = eligible[0] if eligible else None
+            row["best_value"] = next((p for p in eligible if p.get("value")), None)
     result["period_days_selected"] = days
     result["period_days_is_custom"] = True
     result["internal_target"] = round(target, 3)
@@ -222,4 +229,5 @@ def home():
     new_summary = old_summary + "\n   if(tc.leg_odds_min||tc.leg_odds_max)bits.push('Cotă/meci '+esc(tc.leg_odds_min??'—')+'–'+esc(tc.leg_odds_max??'—'));"
     html = html.replace(old_summary, new_summary, 1)
 
+    html = html.replace("esc(x.period_days_selected)+' zile'", "esc(x.period_days_selected)+(x.period_days_selected===1?' zi':' zile')")
     return HTMLResponse(html)

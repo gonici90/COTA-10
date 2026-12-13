@@ -93,6 +93,11 @@ def _prematch_only(odds):
     out = {}
     direct_keys = {"home", "draw", "away", "over", "under", "yes", "no", "line"}
     for name, market in odds.items():
+        if name == 'goal_line_fixed' and isinstance(market, list):
+            out[name] = [dict(line=q.get('line'), **_prematch_only({'item': q})['item'])
+                         for q in market if isinstance(q, dict)
+                         and (isinstance(q.get('closing'),dict) or isinstance(q.get('opening'),dict))]
+            continue
         if not isinstance(market, dict):
             continue
         if isinstance(market.get("closing"), dict):
@@ -138,12 +143,10 @@ def _card_values(fixture):
     try:
         home = c.get("home") or {}
         away = c.get("away") or {}
-        return (
-            int(home.get("yellow") or 0)
-            + int(home.get("red") or 0)
-            + int(away.get("yellow") or 0)
-            + int(away.get("red") or 0)
-        )
+        if not isinstance(home, dict) or not isinstance(away, dict):
+            return None
+        values = [int(side.get(k)) for side in (home,away) for k in ("yellow","red")]
+        return sum(values) if min(values) >= 0 else None
     except (TypeError, ValueError):
         return None
 
