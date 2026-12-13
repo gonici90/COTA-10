@@ -96,7 +96,7 @@ class V17(unittest.TestCase):
     @patch.object(auto_data, "plan", return_value={"plan":"pro","bulk":True})
     def test_api(self, mock_plan):
         client = TestClient(server.app)
-        self.assertEqual(client.get('/health').json()['version'],'18.0')
+        self.assertEqual(client.get('/health').json()['version'],'18.1')
         self.assertIn('Estimări și rezultate',client.get('/').text)
         fs = [fixture(0),fixture(1,'Z','B'),dict(fixture(2),odds={}),dict(fixture(3),kickoff='invalid')]
         def provider(path,params):

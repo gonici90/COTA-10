@@ -151,6 +151,14 @@ def _settlement(outcomes, line, above):
     return positive, win, refund
 
 
+def _handicap(grid, team_line, *, home):
+    # A team's handicap is added to its own goal difference. Convert the
+    # win condition (margin + line > 0) to the threshold used by _settlement.
+    outcomes = ((i - j if home else j - i, mass)
+                for i, row in enumerate(grid) for j, mass in enumerate(row))
+    return _settlement(outcomes, -team_line, True)
+
+
 def _append(out, name, p, odd, bookp, source):
     positive, win, refund = p if isinstance(p, tuple) else (p, p, 0.)
     if not all(math.isfinite(x) for x in (positive, win, refund, odd, bookp)):
@@ -197,8 +205,11 @@ def analyze(engine, f, history, odds):
         line=engine._num(am.get('line')); oh=engine._num(am.get('home')); oa=engine._num(am.get('away')); bp=engine._devig_pair(oh,oa)
         if line is not None and bp:
             g=engine._grid(model['lh'],model['la'])
-            margins = [(i-j,v) for i,row in enumerate(g) for j,v in enumerate(row)]
-            _append(picks,f'AH Home {line:+g}',_settlement(margins,line,True),oh,bp[0],'Independent team model + Bet365 price'); _append(picks,f'AH Away {-line:+g}',_settlement(margins,line,False),oa,bp[1],'Independent team model + Bet365 price')
+            source = 'Independent team model + Bet365 price'
+            _append(picks, f'AH Home {line:+g}', _handicap(g, line, home=True),
+                    oh, bp[0], source)
+            _append(picks, f'AH Away {-line:+g}', _handicap(g, -line, home=False),
+                    oa, bp[1], source)
     picks.sort(key=lambda x:(x['safe'],x['value'],x['ticket_probability'],x['recommendation_score']),reverse=True)
     usable=[x for x in picks if not x['suspicious']]
     base.update({'home_xg':round(model['lh'],2),'away_xg':round(model['la'],2),'confidence':'ridicată' if min(diag['home_sample'],diag['away_sample'])>=10 and min(diag['home_venue'],diag['away_venue'])>=3 else 'medie','markets':picks,'best_market':usable[0] if usable else None,'best_value':next((x for x in usable if x['value']),None)})
