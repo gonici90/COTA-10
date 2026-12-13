@@ -223,6 +223,14 @@ details[open] summary:after{content:" −"}
  <h1>Fotbal. Tenis. Baschet.<br>Un singur motor de bilete.</h1>
  <p>Fotbalul păstrează motorul Bet365. Tenisul și baschetul folosesc consensul cotelor europene. MIX le combină fără să inventeze un model comun pentru sporturi diferite.</p>
 
+ <div style="background:#081710;border:1px solid #30513f;border-radius:14px;padding:13px;margin:14px 0;font-size:13px;line-height:1.55">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+   <strong id="planTitle" style="color:#83edb4">Verific planul de fotbal…</strong>
+   <span id="planQuota" aria-live="polite"></span>
+  </div>
+  <div id="planNote" style="color:#b0c5ba"></div>
+  <a style="color:#8aba9e;font-size:11px" href="https://5dollarfootballapi.com/">Date de la 5DollarFootballAPI</a>
+ </div>
  <div class="sports">
   <button class="sport active" data-sport="football" onclick="setSport('football',this)">⚽ Fotbal</button>
   <button class="sport" data-sport="soccer_extra" onclick="setSport('soccer_extra',this)">⚽ Fotbal+</button>
@@ -303,7 +311,36 @@ function goCustom(){
  go(t,null);
 }
 
+async function refreshPlan(){
+ const title=document.getElementById('planTitle'),quota=document.getElementById('planQuota'),note=document.getElementById('planNote');
+ const bt=document.querySelector('.bt-panel');
+ try{
+  const response=await fetch('/api/data/status',{cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.detail||'Plan indisponibil');
+  const a=data.api,r=data.rate;
+  title.textContent='Fotbal · '+a.plan.toUpperCase();
+  const interval=a.seconds===3600?'oră':a.seconds===60?'minut':(a.seconds||'—')+' s';
+  quota.textContent=(r.remaining??'—')+' / '+(r.limit??a.limit??'—')+' cereri rămase pe '+interval;
+  if(r.reset && Number(r.reset)*1000>Date.now())quota.textContent+=' · resetare '+new Date(Number(r.reset)*1000).toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});
+  note.textContent=a.bulk?'Cote în lot și simulări pe 20, 40 sau 60 de zile.':
+   (a.plan==='free'?'5 ligi · 84 de zile de istoric. ':'')+'Cote pe meci, maximum 15 cereri de date pe analiză. Simularea extinsă se activează automat pe PRO.';
+  if(data.blocked_until)note.textContent+=' Pauză până la '+new Date(data.blocked_until*1000).toLocaleTimeString('ro-RO')+'.';
+  if(bt)bt.hidden=!a.bulk;
+ }catch(e){
+  title.textContent='Plan de fotbal indisponibil';
+  quota.textContent='';
+  note.textContent=e.message;
+ }
+}
+refreshPlan();
+setInterval(()=>{if(!document.hidden)refreshPlan()},305000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPlan()});
 async function go(t,btn){
+ const action=document.querySelector('.analyze-main');
+ if(action.disabled)return;
+ action.disabled=true;
+ const needsPlan=currentSport==='football'||currentSport==='mix';
  currentTarget=Number(t);
  if(btn)setTarget(btn);
  const sportName=names[currentSport]||currentSport;
@@ -326,6 +363,7 @@ async function go(t,btn){
    h+='<div class="panel"><div class="meta"><b>MIX:</b><span>⚽ '+esc(x.sources.football||0)+'</span><span>🎾 '+esc(x.sources.tennis||0)+'</span><span>🏀 '+esc(x.sources.basketball||0)+'</span></div></div>';
   }
 
+  if(x.plan_notice||x.unprocessed)h+='<div class="panel warn">'+esc(x.plan_notice||'Analiză parțială')+(x.unprocessed?' · '+esc(x.unprocessed)+' meciuri neverificate':'')+'</div>';
   if(x.insufficient_history)h+='<div class="panel">Istoric insuficient pentru '+esc(x.insufficient_history)+' meciuri. Sunt necesare cel puțin 6 rezultate pentru fiecare echipă.</div>';
   if(x.suggested_combo){
    const c=x.suggested_combo,ok=!!c.target_met;
@@ -400,6 +438,9 @@ async function go(t,btn){
   out.innerHTML=h;
  }catch(e){
   out.innerHTML='<div class="panel error"><b>Analiza nu a putut fi finalizată.</b><div class="meta">'+esc(e.message)+'</div></div>';
+ }finally{
+  action.disabled=false;
+  if(needsPlan)refreshPlan();
  }
 }
 </script>

@@ -444,6 +444,8 @@ def analyze_mix(day, target=10.0, days=4):
         "date": day,
         "days": days,
         "period_end": football.get("period_end"),
+        "plan_notice": football.get("plan_notice"),
+        "unprocessed": football.get("unprocessed", 0),
         "provider": "5DollarFootballAPI + Bet365 + The Odds API",
         "sport": "mix",
         "api_fixtures": (

@@ -38,12 +38,17 @@ def _window(f):
     return end - HISTORY_DAYS * 86400, end
 
 
-def _history(engine, fd, f):
+def _history(engine, fd, f, limited=False):
     lid = _league_id(f)
     if not lid:
         return []
     start, end = _window(f)
-    key = (str(lid), start, end)
+    if limited:
+        today = int(datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0).timestamp())
+        start, end = today - 84 * 86400, min(today, end)
+        if start >= end:
+            return []
+    key = (str(lid), start, end, limited)
     now = time.monotonic()
     cached = _HISTORY.get(key)
     if cached and now - cached[0] < TTL:
@@ -51,8 +56,8 @@ def _history(engine, fd, f):
     out = []
     for page in range(1, 14):
         raw = fd._get(f'/leagues/{lid}/fixtures', {
-            'start_time': start, 'end_time': end - 1, 'status': 'finished',
-            'per_page': 50, 'page': page, 'lang': 'en'})
+            'start_time': start, 'end_time': end, 'status': 'finished',
+            'per_page': 100 if limited else 50, 'page': page, 'lang': 'en'})
         rows, pag = wf._rows_pag(raw)
         out.extend(normalized(engine, x, lid) for x in rows if isinstance(x, dict))
         if not pag.get('has_more'):
@@ -198,6 +203,16 @@ def analyze(engine, f, history, odds):
     usable=[x for x in picks if not x['suspicious']]
     base.update({'home_xg':round(model['lh'],2),'away_xg':round(model['la'],2),'confidence':'ridicată' if min(diag['home_sample'],diag['away_sample'])>=10 and min(diag['home_venue'],diag['away_venue'])>=3 else 'medie','markets':picks,'best_market':usable[0] if usable else None,'best_value':next((x for x in usable if x['value']),None)})
     return base
+
+def individual_fixture(engine, fd, f):
+    f = normalized(engine, f)
+    history = _history(engine, fd, f, limited=True)
+    row = analyze(engine, f, history, {})
+    if row['model_diagnostics'].get('reason') or not row['fixture_id']:
+        return row
+    raw = fd._get(f"/fixtures/{row['fixture_id']}/odds", {"bookmakers": "bet365"})
+    return analyze(engine, f, history, engine._normalize_odds(raw))
+
 
 def install(engine, fd):
     def analyze_fixture(f):

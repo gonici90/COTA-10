@@ -3,6 +3,7 @@ from fastapi import HTTPException, Query
 from fastapi.responses import HTMLResponse
 
 import server_v6
+import auto_data
 import backtest_engine
 import odds_sports
 
@@ -45,6 +46,8 @@ def start_backtest(
     target: float = Query(10.0, ge=1.05, le=500.0),
 ):
     try:
+        if not auto_data.plan()['bulk']:
+            raise HTTPException(403, "Simularea extinsă necesită acces la cote în lot, disponibil pe PRO.")
         job_id, created = backtest_engine.start(days, target)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

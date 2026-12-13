@@ -5,6 +5,8 @@ Deep path: fetch full Bet365 odds only for a small shortlist so Goals/AH/BTTS/
 Corners/Cards return without going back to one request per every fixture.
 """
 import time
+from fastapi import HTTPException
+import football_independent_live as live
 from datetime import datetime, timedelta
 
 
@@ -39,13 +41,32 @@ def install(engine, fd):
         return odds
 
     def analyze_period(day, target=10, days=1, limit=200):
+        info = fd.plan()
+        token = fd.BUDGET.set(None if info['bulk'] else 15)
+        try:
+            return scan(day, target, days, limit, info)
+        finally:
+            fd.BUDGET.reset(token)
+
+    def scan(day, target, days, limit, info):
+        bulk = info['bulk']
+        notice = None
         days = max(1, min(int(days), 7))
         start = datetime.fromisoformat(day).date()
         fs, by_day, seen = [], {}, set()
 
         for i in range(days):
             d = (start + timedelta(days=i)).isoformat()
-            got = engine._day_fixtures(d)
+            try:
+                got = engine._day_fixtures(d)
+            except fd.ScanLimit:
+                notice = "Program parțial. Reia analiza pentru a continua."
+                break
+            except HTTPException as exc:
+                if not fs or exc.status_code != 429:
+                    raise
+                notice = exc.detail
+                break
             by_day[d] = len(got)
             for f in got:
                 if not isinstance(f, dict):
@@ -55,6 +76,10 @@ def install(engine, fd):
                     seen.add(key)
                     fs.append(f)
 
+        if not bulk:
+            fs = sorted((f for f in fs if engine._kickoff_ts(f) > time.time()), key=engine._kickoff_ts)
+            if not fs and not notice:
+                notice = "Niciun meci viitor în ligile disponibile pentru perioada aleasă."
         attempt = min(len(fs), max(1, min(int(limit), 200)))
         bulk_rows = []
         no_rows = []
@@ -64,12 +89,18 @@ def install(engine, fd):
         for f in fs[:attempt]:
             fixture_by_key[_fixture_key(f)] = f
             try:
-                row = engine.analyze_fixture(f)
+                row = engine.analyze_fixture(f) if bulk else live.individual_fixture(engine, fd, f)
                 if row.get("best_market"):
                     bulk_rows.append(row)
                 else:
                     no_rows.append(row)
+            except fd.ScanLimit:
+                notice = "Analiză parțială. Am folosit cele 15 cereri ale acestei runde. Reia analiza pentru a continua cu datele salvate."
+                break
             except Exception as exc:
+                if not bulk and isinstance(exc, HTTPException) and exc.status_code in (401,403,429):
+                    notice = exc.detail
+                    break
                 h, a = engine._teams(f)
                 errors.append({
                     "fixture": f.get("id") or f.get("fixture_id"),
@@ -77,6 +108,7 @@ def install(engine, fd):
                     "error": type(exc).__name__ + ": " + str(exc)[:180],
                 })
 
+        attempt = len(bulk_rows) + len(no_rows) + len(errors)
         # Pick the safest bulk candidates first. Rows with only 1X2 are exactly the
         # ones that benefit most from a deep odds request.
         def score(row):
@@ -86,7 +118,7 @@ def install(engine, fd):
             return (few_markets, prob, float(best.get("recommendation_score") or 0))
 
         bulk_rows.sort(key=score, reverse=True)
-        detail_limit = DETAIL_LIMIT_SHORT if days <= 3 else DETAIL_LIMIT_LONG
+        detail_limit = (DETAIL_LIMIT_SHORT if days <= 3 else DETAIL_LIMIT_LONG) if bulk else 0
         shortlist = []
         shortlisted = set()
 
@@ -157,7 +189,9 @@ def install(engine, fd):
             "date": day,
             "days": days,
             "period_end": (start + timedelta(days=days - 1)).isoformat(),
-            "provider": "5DollarFootballAPI Pro hybrid + Bet365",
+            "provider": "5DollarFootballAPI " + info["plan"].upper() + " + Bet365",
+            "plan_notice": notice,
+            "unprocessed": len(fs)-attempt,
             "fixtures_by_day": by_day,
             "api_fixtures": len(fs),
             "eligible": len(fs),
