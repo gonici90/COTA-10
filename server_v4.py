@@ -76,6 +76,10 @@ def analyze(
     leg_odds_max: float = Query(0.0, ge=0.0, le=100.0),
 ):
     sport = sport.lower().strip()
+    strict = sport in ("football", "mix")
+    floor = max(market_engine.MIN_LEG_PRICE, leg_odds_min)
+    if strict and leg_odds_max and leg_odds_max < floor:
+        raise HTTPException(400, "Cota maximă pe meci trebuie să fie cel puțin " + f"{floor:.2f}".replace(".", ","))
     _validate_ranges(
         ticket_odds_min,
         ticket_odds_max,
@@ -115,13 +119,23 @@ def analyze(
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
-    if sport in ("football", "mix"):
+    if strict:
         result["minimum_probability"] = market_engine.FOOTBALL_MIN * 100
+        result["minimum_leg_odds"] = floor
+        visible = []
         for row in result.get("ranking", []):
-            eligible = [p for p in row["markets"] if market_engine.qualifies(p)]
-            row["top_market"] = row["best_market"]
+            row["markets"] = [p for p in row["markets"]
+                              if market_engine.price_allowed(p, floor, leg_odds_max)]
+            usable = [p for p in row["markets"] if not p.get("suspicious")]
+            if not usable:
+                continue
+            eligible = [p for p in usable if market_engine.qualifies(p)]
+            row["top_market"] = usable[0]
             row["best_market"] = eligible[0] if eligible else None
             row["best_value"] = next((p for p in eligible if p.get("value")), None)
+            visible.append(row)
+        result["excluded_by_price"] = len(result.get("ranking", [])) - len(visible)
+        result["ranking"] = sorted(visible, key=lambda row: row["top_market"]["ticket_probability"], reverse=True)
     result["period_days_selected"] = days
     result["period_days_is_custom"] = True
     result["internal_target"] = round(target, 3)
@@ -166,7 +180,7 @@ def home():
 
     # Add per-match odds beside the existing ticket filters.
     period_field = r'''   <div class="filter-field wide"><label>Perioadă meciuri</label><select id="periodDays"><option value="0">Auto după cotă</option><option value="1">1 zi</option><option value="2">2 zile</option><option value="3">3 zile</option><option value="4">4 zile</option><option value="5">5 zile</option><option value="6">6 zile</option><option value="7">7 zile</option></select></div>'''
-    replacement = r'''   <div class="filter-field"><label>Cotă/meci MIN</label><input id="legOddsMin" type="number" inputmode="decimal" min="1.01" max="100" step="0.01" placeholder="Auto"></div>
+    replacement = r'''   <div class="filter-field"><label>Cotă/meci MIN</label><input id="legOddsMin" type="number" inputmode="decimal" min="1.15" max="100" step="0.01" placeholder="1,15"></div>
    <div class="filter-field"><label>Cotă/meci MAX</label><input id="legOddsMax" type="number" inputmode="decimal" min="1.01" max="100" step="0.01" placeholder="Auto"></div>
    <div class="filter-field wide"><label>Perioadă meciuri</label><select id="periodDays"><option value="1" selected>1 zi</option><option value="2">2 zile</option><option value="3">3 zile</option><option value="4">4 zile</option><option value="5">5 zile</option><option value="6">6 zile</option><option value="7">7 zile</option></select></div>'''
     html = html.replace(period_field, replacement, 1)
@@ -202,7 +216,8 @@ def home():
   if(omax>0)params.set('ticket_odds_max',String(omax));
   if(lmin>0)params.set('min_legs',String(lmin));
   if(lmax>0)params.set('max_legs',String(lmax));
-  if(legmin>0)params.set('leg_odds_min',String(legmin));
+  if((currentSport==='football'||currentSport==='mix')&&legmin>0&&legmin<1.15)legOddsMin.value='1.15';
+  if(legmin>0)params.set('leg_odds_min',String(legOddsMin.value));
   if(legmax>0)params.set('leg_odds_max',String(legmax));
   params.set('period_days',String(pd));
   const url='/api/analyze?'+params.toString();'''

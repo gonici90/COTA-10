@@ -303,7 +303,9 @@ def _event_to_row(event, sport_group):
             {
                 "market": _selection_label(key),
                 "probability": round(consensus * 100.0, 1),
-                "ticket_probability": round(ticket_p * 100.0, 1),
+                "ticket_probability": market_engine.display_probability(ticket_p),
+                "model_fraction": ticket_p,
+                "quoted_price": best_price,
                 "bookmaker_odds": round(best_price, 2),
                 "fair_odds": round(1.0 / max(ticket_p, 1e-9), 2),
                 "ev": round(ev, 1),

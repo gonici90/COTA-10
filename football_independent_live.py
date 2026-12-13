@@ -6,6 +6,7 @@ Bet365 prices are read only after prediction, to price markets / calculate EV / 
 """
 import math, time
 import football_markets
+import market_engine
 from datetime import datetime, timezone
 
 import backtest_pro_walkforward as wf
@@ -170,13 +171,13 @@ def _append(out, name, p, odd, bookp, source):
     ev = win * odd + refund - 1
     suspicious = abs(1 / fair - bookp) > .30
     out.append(dict(market=name, probability=round(positive*100, 1),
-                    ticket_probability=min(99.99 if positive >= .99 else 98.99, round(positive*100, 2)),
-                    model_fraction=positive,
+                    ticket_probability=market_engine.display_probability(positive),
+                    model_fraction=positive, quoted_price=odd,
                     raw_probability=round(positive*100, 1),
                     refunded_stake_pct=round(refund*100, 2),
                     book_probability=round(bookp*100, 1),
                     bookmaker_odds=round(odd, 2), fair_odds=round(fair, 2),
-                    ev=round(ev*100, 1), safe=positive>=.99 and not suspicious,
+                    ev=round(ev*100, 1), safe=positive>=market_engine.FOOTBALL_MIN and odd>=market_engine.MIN_LEG_PRICE and not suspicious,
                     value=ev>=.02 and not suspicious, suspicious=suspicious, source=source,
                     recommendation_score=round(positive*100+max(-8,min(12,ev*100))*.08, 1)))
 

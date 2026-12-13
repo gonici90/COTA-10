@@ -493,7 +493,20 @@ def _day_fixtures(day):
     return out
 
 
-FOOTBALL_MIN = .99
+FOOTBALL_MIN = .90
+MIN_LEG_PRICE = 1.15
+
+
+def price_allowed(pick, lower=0, upper=0):
+    price = _num(pick.get('quoted_price', pick.get('bookmaker_odds')))
+    return (price is not None and math.isfinite(price)
+            and max(MIN_LEG_PRICE, lower) <= price <= (upper or math.inf))
+
+
+def display_probability(p):
+    # A value below the cutoff cannot round up to an eligible percentage.
+    ceiling = 99.99 if p >= FOOTBALL_MIN else FOOTBALL_MIN * 100 - .01
+    return min(ceiling, round(p * 100, 2))
 
 
 def qualifies(pick):
@@ -502,7 +515,7 @@ def qualifies(pick):
     if p is None:
         p = (_num(pick.get('ticket_probability') or pick.get('probability')) or 0)/100
     return (FOOTBALL_MIN <= p <= 1 and not pick.get('suspicious')
-            and (_num(pick.get('bookmaker_odds')) or 0) > 1)
+            and price_allowed(pick))
 
 
 def strict_rows(rows):
@@ -535,7 +548,7 @@ def _combo_candidates(rows, target):
             if odd is None or prob is None or p.get("suspicious"):
                 continue
             prob /= 100.0
-            if not ((1.01 if strict else 1.02) <= odd <= max_odd) or prob < min_prob:
+            if not ((MIN_LEG_PRICE if strict else 1.02) <= odd <= max_odd) or prob < min_prob:
                 continue
             opts.append(
                 {

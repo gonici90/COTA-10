@@ -59,7 +59,8 @@ def _candidate_fixtures(rows, target, leg_odds_min=0, leg_odds_max=0):
     """Return at most one option set per event, respecting per-selection odds."""
     target = float(target)
     strict = market_engine.strict_rows(rows)
-    leg_odds_min = _positive_float(leg_odds_min) or (1.01 if strict else 1.02)
+    leg_odds_min = _positive_float(leg_odds_min)
+    leg_odds_min = max(market_engine.MIN_LEG_PRICE, leg_odds_min) if strict else (leg_odds_min or 1.02)
     explicit_max = _positive_float(leg_odds_max)
 
     if target >= 50:
@@ -76,7 +77,7 @@ def _candidate_fixtures(rows, target, leg_odds_min=0, leg_odds_max=0):
     for row in rows:
         opts = []
         for pick in row.get("markets", []):
-            if strict and not market_engine.qualifies(pick):
+            if strict and (not market_engine.qualifies(pick) or not market_engine.price_allowed(pick, leg_odds_min, explicit_max)):
                 continue
             try:
                 odd = float(pick.get("bookmaker_odds") or 0)
@@ -152,7 +153,7 @@ def build_combo(
         raise ValueError("Intervalul de cotă al biletului este invalid")
 
     fixtures = _candidate_fixtures(rows, target, leg_odds_min, leg_odds_max)
-    effective_leg_min = leg_odds_min or (1.01 if market_engine.strict_rows(rows) else 1.02)
+    effective_leg_min = max(market_engine.MIN_LEG_PRICE, leg_odds_min) if market_engine.strict_rows(rows) else (leg_odds_min or 1.02)
     effective_leg_max = leg_odds_max or default_leg_max
 
     diag = {
