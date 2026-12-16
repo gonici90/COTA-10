@@ -41,4 +41,16 @@ class ArchiveTests(unittest.TestCase):
             status=dict(type=dict(name='STATUS_SCHEDULED')),competitors=[
                 dict(homeAway=s,team=dict(displayName=s)) for s in ['away','home']])])
         with patch.object(ar,'download',return_value={'events':[event,event]}):
-            self.assertEqual(ar.espn('eng.1',NOW,NOW),[['2026-12-17T00:30:00+02:00','home','away',None]])
+            self.assertEqual(ar.espn('eng.1',NOW,set()),[['2026-12-17T00:30:00+02:00','home','away',None]])
+
+    def test_matchdays(self):
+        def source(key,day,dates):
+            dates.update((NOW-timedelta(days=i)).date() for i in range(1,8))
+            return [r for r in ROWS if r[0][:10]==day.isoformat()]
+        with sqlite3.connect(':memory:') as db, patch.object(ar,'espn',side_effect=source) as feed:
+            for count in (14,8):
+                rows=ar.snapshot(db,'eng.1',NOW.date())[2]
+                self.assertEqual(ar.calendar('eng.1',rows,NOW)['results'],7)
+                self.assertEqual(feed.call_count,count)
+                db.execute('UPDATE feeds SET updated=0')
+                feed.reset_mock()

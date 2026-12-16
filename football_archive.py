@@ -7,7 +7,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
-from urllib.error import HTTPError
+from datetime import date
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -33,18 +33,17 @@ def download(url):
         return json.loads(r.read(24000000))
 
 
-def espn(key, start, end):
+def espn(key, day, dates):
     url = 'https://site.api.espn.com/apis/site/v2/sports/soccer/' + key + '/scoreboard'
-    suffix = f'?dates={start:%Y%m%d}-{end:%Y%m%d}'
-    if start == end:
-        suffix = f'?dates={start:%Y%m%d}'
-    if (end-start).days > 14:
-        suffix += '&limit=500'
-    try:
-        events = download(url+suffix)['events']
-    except HTTPError as exc:
-        print('Calendar response',key,exc.code,exc.read(180).decode('utf8','replace'),flush=True)
-        raise
+    data = download(url+f'?dates={day:%Y%m%d}')
+    events = data['events']
+    for league in data.get('leagues') or []:
+        for item in league.get('calendar') or []:
+            if isinstance(item,str):
+                try:
+                    dates.add(date.fromisoformat(item[:10]))
+                except ValueError:
+                    pass
     rows = {}
     for e in events:
         c = e['competitions'][0]
@@ -57,7 +56,6 @@ def espn(key, start, end):
         score = [int(teams[s]['score']) for s in ('home','away')] if done else None
         dt = datetime.fromisoformat(e['date'].replace('Z','+00:00')).astimezone(RO)
         rows[e['id']] = [dt.isoformat(), *names, score]
-    print('Calendar ESPN', key, len(events), len(rows), flush=True)
     return list(rows.values())
 
 
@@ -75,21 +73,43 @@ def snapshot(db, key, today):
     now = time.time()
     if old and now-old[0] < 1800:
         return old[0], old[1], json.loads(old[2]), False
-    start, end = today-timedelta(days=180), today+timedelta(days=8)
+    start = today-timedelta(days=180)
     code = LEAGUES[key][1]
+
     def schedule():
-        # Fetch the calendar separately so a capped history page cannot hide upcoming games.
-        upcoming = []
+        dates, games = set(), {}
         for offset in range(7):
             day = today+timedelta(days=offset)
-            upcoming.extend(espn(key,day,day))
-        try:
-            past = espn(key,start,today-timedelta(days=1))
-        except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError):
-            if not upcoming:
-                raise
-            past = []
-        return past + upcoming
+            for row in espn(key,day,dates):
+                games[tuple(row[:3])] = row
+        # Keep completed matchdays across refreshes and extend coverage on later runs.
+        db.execute('CREATE TABLE IF NOT EXISTS days (league TEXT, day TEXT, payload TEXT, PRIMARY KEY(league,day))')
+        with db:
+            db.execute('DELETE FROM days WHERE day < ?', (start.isoformat(),))
+        cached = {date.fromisoformat(d):json.loads(r) for d,r in
+                  db.execute('SELECT day,payload FROM days WHERE league=?',(key,))}
+        for rows in cached.values():
+            for row in rows:
+                games[tuple(row[:3])] = row
+        days = {d for d in dates if start <= d < today}
+        if not days:
+            days = {today-timedelta(days=n) for n in range(1,181)}
+        deadline = time.monotonic()+12
+        for day in sorted(days-cached.keys(),reverse=True)[:28]:
+            if time.monotonic() > deadline:
+                break
+            try:
+                rows = espn(key,day,dates)
+            except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError):
+                break
+            finals = [r for r in rows if r[3] is not None]
+            for row in finals:
+                games[tuple(row[:3])] = row
+            if day < today-timedelta(days=1) and len(finals)==len(rows):
+                with db:
+                    db.execute('INSERT OR REPLACE INTO days VALUES(?,?,?)',
+                               (key,day.isoformat(),json.dumps(finals)))
+        return list(games.values())
     feeds = [('ESPN', schedule)]
     if code:
         feeds.append(('OpenFootball', lambda: openfootball(code,today)))
@@ -167,7 +187,7 @@ document.getElementById('archiveLoad').onclick=async function(){
   const res=await fetch('/api/calendar/'+league.value), data=await res.json();
   if(!res.ok) throw Error();
   box.replaceChildren();
-  line(league.selectedOptions[0].text+' · '+data.source+' · '+data.updated+' · '+data.results+' rezultate în arhivă (180 zile)');
+  line(league.selectedOptions[0].text+' · '+data.source+' · '+data.updated+' · '+data.results+' rezultate importate din ultimele 180 de zile');
   if(data.stale) line('Sursa nu răspunde. Date salvate anterior, program neconfirmat.');
   if(!data.games.length) line('Niciun meci viitor în datele disponibile pentru aceste 7 zile.');
   for(const g of data.games) line(g.date+' · '+g.home+' – '+g.away+' · '+g.samples.join('/')+' rezultate · '+(g.goals?'Goluri estimate '+g.goals.join(' – '):'Istoric insuficient'));
