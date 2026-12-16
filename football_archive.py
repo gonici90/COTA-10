@@ -7,6 +7,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -35,9 +36,15 @@ def download(url):
 def espn(key, start, end):
     url = 'https://site.api.espn.com/apis/site/v2/sports/soccer/' + key + '/scoreboard'
     suffix = f'?dates={start:%Y%m%d}-{end:%Y%m%d}'
+    if start == end:
+        suffix = f'?dates={start:%Y%m%d}'
     if (end-start).days > 14:
         suffix += '&limit=500'
-    events = download(url+suffix)['events']
+    try:
+        events = download(url+suffix)['events']
+    except HTTPError as exc:
+        print('Calendar response',key,exc.code,exc.read(180).decode('utf8','replace'),flush=True)
+        raise
     rows = {}
     for e in events:
         c = e['competitions'][0]
@@ -72,13 +79,12 @@ def snapshot(db, key, today):
     code = LEAGUES[key][1]
     def schedule():
         # Fetch the calendar separately so a capped history page cannot hide upcoming games.
+        upcoming = []
+        for offset in range(7):
+            day = today+timedelta(days=offset)
+            upcoming.extend(espn(key,day,day))
         try:
-            upcoming = espn(key,today-timedelta(days=1),end)
-        except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError) as exc:
-            print('Calendar lookup', key, type(exc).__name__, getattr(exc,'code',None),flush=True)
-            raise
-        try:
-            past = espn(key,start,today-timedelta(days=2))
+            past = espn(key,start,today-timedelta(days=1))
         except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError):
             if not upcoming:
                 raise
