@@ -1,9 +1,5 @@
-"""Fast football scan for 5DollarFootballAPI Pro.
-
-Uses include=odds on the paginated fixture list so one page returns fixtures +
-markets. Fixtures loaded this way never trigger one-request-per-match fallback.
-"""
-
+"""Fetch the schedule first and enrich it by fixture ID without dropping games."""
+from fastapi import HTTPException
 
 def install(engine, fd):
     original_odds_payload = engine._odds_payload
@@ -37,14 +33,32 @@ def install(engine, fd):
         return original_odds_payload(fixture)
 
     def day_fixtures(day):
-        rows = fd._fixtures(day, True)
+        rows = fd._fixtures(day, False)
+        bulk = fd.plan()["bulk"]
+        prices = {}
+        failed = False
+        if rows and bulk:
+            try:
+                for item in fd._fixtures(day, True):
+                    fid = item.get("id") or item.get("fixture_id")
+                    if fid and _parse_inline(item):
+                        prices[str(fid)] = item
+            except (HTTPException, fd.ScanLimit):
+                failed = True
         out, seen = [], set()
         for fixture in rows if isinstance(rows, list) else []:
             if not isinstance(fixture, dict):
                 continue
             fixture = dict(fixture)
-            fixture["_pro_bulk_odds"] = True
+            fixture["_pro_bulk_odds"] = bulk
             fid = fixture.get("id") or fixture.get("fixture_id")
+            if bulk:
+                enriched = prices.get(str(fid), {})
+                for field in ("odds", "markets", "bookmakers"):
+                    if enriched.get(field):
+                        fixture[field] = enriched[field]
+                fixture["_bulk_failed"] = failed
+                fixture["_priced"] = bool(_parse_inline(fixture))
             home, away = engine._teams(fixture)
             key = fid or (home.get("name"), away.get("name"), engine._kickoff_ts(fixture))
             if key in seen:

@@ -1,6 +1,6 @@
 """Hybrid football enrichment for 5DollarFootballAPI Pro.
 
-Fast path: scan all fixtures with include=odds bulk data.
+Join bulk prices to the independent schedule before analysis.
 Deep path: fetch full Bet365 odds only for a small shortlist so Goals/AH/BTTS/
 Corners/Cards return without going back to one request per every fixture.
 """
@@ -191,6 +191,11 @@ def install(engine, fd):
             "period_end": (start + timedelta(days=days - 1)).isoformat(),
             "provider": "5DollarFootballAPI " + info["plan"].upper() + " + Bet365",
             "plan_notice": notice,
+            "schedule_summary": {
+                "plan": info["plan"], "matches": len(fs),
+                "priced": sum(bool(f.get("_priced")) for f in fs) if bulk else None,
+                "bulk_failed": any(f.get("_bulk_failed") for f in fs),
+            },
             "unprocessed": len(fs)-attempt,
             "fixtures_by_day": by_day,
             "api_fixtures": len(fs),

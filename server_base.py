@@ -390,6 +390,14 @@ async function go(t,btn){
    h+='<div class="panel"><div class="meta"><b>MIX:</b><span>⚽ '+esc(x.sources.football||0)+'</span><span>🎾 '+esc(x.sources.tennis||0)+'</span><span>🏀 '+esc(x.sources.basketball||0)+'</span></div></div>';
   }
 
+  if(x.schedule_summary){
+    const summary=x.schedule_summary;
+    h+='<div class="panel">Program '+esc(summary.plan.toUpperCase())+' · '+esc(summary.matches)+' meciuri'+
+       (summary.priced===null?'':' · cu cote în lot: '+esc(summary.priced))+
+       ' · afișate după filtre: '+esc(x.ranking.length)+
+       (summary.bulk_failed?'<p>Cotele în lot sunt parțial sau complet indisponibile.</p>':'')+
+       (summary.plan==='pro'?'<p>Cupele naționale lipsesc din Pro. Vezi programul separat de mai sus.</p>':'')+'</div>';
+  }
   if(x.plan_notice||x.unprocessed)h+='<div class="panel warn">'+esc(x.plan_notice||'Analiză parțială')+(x.unprocessed?' · '+esc(x.unprocessed)+(x.unprocessed===1?' meci neverificat':' meciuri neverificate'):'')+'</div>';
   if(x.insufficient_history)h+='<div class="panel">Istoric insuficient pentru '+esc(x.insufficient_history)+' meciuri. Sunt necesare cel puțin 6 rezultate pentru fiecare echipă.</div>';
   if(x.excluded_by_price)h+='<div class="panel">Meciuri fără cote eligibile în intervalul ales · '+esc(x.excluded_by_price)+'</div>';
