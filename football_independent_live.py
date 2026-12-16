@@ -176,7 +176,7 @@ def _append(out, name, p, odd, bookp, source):
                     raw_probability=round(positive*100, 1),
                     refunded_stake_pct=round(refund*100, 2),
                     book_probability=round(bookp*100, 1),
-                    bookmaker_odds=round(odd, 2), fair_odds=round(fair, 2),
+                    bookmaker_odds=odd, fair_odds=round(fair, 2),
                     ev=round(ev*100, 1), safe=False,
                     value=ev>=.02 and not suspicious, suspicious=suspicious, source=source,
                     recommendation_score=round(positive*100+max(-8,min(12,ev*100))*.08, 1)))
