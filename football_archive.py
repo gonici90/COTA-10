@@ -34,19 +34,23 @@ def download(url):
 
 def espn(key, start, end):
     url = 'https://site.api.espn.com/apis/site/v2/sports/soccer/' + key + '/scoreboard'
-    events = download(f'{url}?dates={start:%Y%m%d}-{end:%Y%m%d}&limit=1000')['events']
+    suffix = f'?dates={start:%Y%m%d}-{end:%Y%m%d}'
+    if (end-start).days > 14:
+        suffix += '&limit=500'
+    events = download(url+suffix)['events']
     rows = {}
     for e in events:
         c = e['competitions'][0]
         status = (c.get('status') or e['status'])['type']
         done = status.get('completed') and status['state']=='post'
-        if not done and status.get('name') != 'STATUS_SCHEDULED':
+        if not done and (status.get('state') not in ('pre',None) or status.get('name') not in ('STATUS_SCHEDULED','STATUS_SCHEDULED_TBD','STATUS_TIME_TBD','STATUS_NOT_STARTED')):
             continue
         teams = {t['homeAway']: t for t in c['competitors']}
         names = [teams[s]['team']['displayName'] for s in ('home','away')]
         score = [int(teams[s]['score']) for s in ('home','away')] if done else None
         dt = datetime.fromisoformat(e['date'].replace('Z','+00:00')).astimezone(RO)
         rows[e['id']] = [dt.isoformat(), *names, score]
+    print('Calendar ESPN', key, len(events), len(rows), flush=True)
     return list(rows.values())
 
 
@@ -68,7 +72,11 @@ def snapshot(db, key, today):
     code = LEAGUES[key][1]
     def schedule():
         # Fetch the calendar separately so a capped history page cannot hide upcoming games.
-        upcoming = espn(key,today-timedelta(days=1),end)
+        try:
+            upcoming = espn(key,today-timedelta(days=1),end)
+        except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError) as exc:
+            print('Calendar lookup', key, type(exc).__name__, getattr(exc,'code',None),flush=True)
+            raise
         try:
             past = espn(key,start,today-timedelta(days=2))
         except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError):
