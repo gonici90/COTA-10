@@ -84,7 +84,7 @@ def _candidate_fixtures(rows, target, leg_odds_min=0, leg_odds_max=0):
                 prob = float(pick.get("ticket_probability") or pick.get("probability") or 0) / 100.0
             except (TypeError, ValueError):
                 continue
-            if pick.get("suspicious") or prob < min_prob:
+            if pick.get("suspicious") or (not strict and prob < min_prob):
                 continue
             if odd < leg_odds_min or odd > max_odd:
                 continue
@@ -106,7 +106,7 @@ def _candidate_fixtures(rows, target, leg_odds_min=0, leg_odds_max=0):
                 ),
                 reverse=True,
             )
-            fixtures.append(opts[:8])
+            fixtures.append(market_engine.unique_prices(opts) if strict else opts[:8])
     return fixtures
 
 

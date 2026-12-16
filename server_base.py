@@ -236,8 +236,8 @@ details[open] summary:after{content:" −"}
   <div id="planNote" style="color:#b0c5ba"></div>
   <a style="color:#8aba9e;font-size:11px" href="https://5dollarfootballapi.com/">Date de la 5DollarFootballAPI</a>
  </div>
- <div class="rule19">Fotbal și MIX · minimum 90% estimat și cotă de cel puțin 1,15 pe selecție
-  <small>Pragul se aplică și cu filtre personalizate. Procentele sunt estimări ale modelului, fără garanție de câștig.</small>
+ <div class="rule19">Fotbal și MIX · Pronosticuri în ordinea probabilității estimate
+  <small>Cota minimă pe meci este opțională. Procentele sunt estimări ale modelului, fără garanție de câștig.</small>
  </div>
  <div class="sports">
   <button class="sport active" data-sport="football" onclick="setSport('football',this)">⚽ Fotbal</button>
@@ -320,9 +320,7 @@ function risk(prob){
 }
 function setSport(s,btn){
  currentSport=s;
- const strict=s==='football'||s==='mix';
- legOddsMin.min=strict?'1.15':'1.01';
- legOddsMin.placeholder=strict?'1,15':'Auto';
+ legOddsMin.placeholder='Auto';
  document.querySelectorAll('.sport').forEach(b=>b.classList.remove('active'));
  if(btn)btn.classList.add('active');
  out.innerHTML='';
@@ -401,9 +399,7 @@ async function go(t,btn){
   if(x.plan_notice||x.unprocessed)h+='<div class="panel warn">'+esc(x.plan_notice||'Analiză parțială')+(x.unprocessed?' · '+esc(x.unprocessed)+(x.unprocessed===1?' meci neverificat':' meciuri neverificate'):'')+'</div>';
   if(x.insufficient_history)h+='<div class="panel">Istoric insuficient pentru '+esc(x.insufficient_history)+' meciuri. Sunt necesare cel puțin 6 rezultate pentru fiecare echipă.</div>';
   if(x.excluded_by_price)h+='<div class="panel">Meciuri fără cote eligibile în intervalul ales · '+esc(x.excluded_by_price)+'</div>';
-  if(x.minimum_probability && !x.suggested_combo && !dg.candidate_matches){
-   h+='<div class="panel warn">Nicio selecție eligibilă la minimum 90% și cotă de cel puțin '+esc(Number(x.minimum_leg_odds).toFixed(2).replace('.',','))+' cu filtrele curente. Analiza de mai jos este informativă.</div>';
-  }else if(x.suggested_combo){
+  if(x.suggested_combo){
    const c=x.suggested_combo,ok=!!c.target_met;
    h+='<div class="section-title"><h2>Bilet recomandat</h2><span>'+esc(x.date)+' → '+esc(x.period_end)+'</span></div>';
    h+='<section class="ticket">';
@@ -415,7 +411,7 @@ async function go(t,btn){
    h+='<div class="metric"><b>'+esc(c.average_leg_odds)+'</b><span>Cotă medie</span></div>';
    h+='</div><div class="legs">';
    for(const m of c.matches){
-    const pp=m.ticket_probability??m.probability,rr=x.minimum_probability?['≥ 90%','solid']:risk(pp);
+    const pp=m.ticket_probability??m.probability,rr=risk(pp);
     h+='<article class="leg"><div class="leg-top"><div class="match">'+esc(m.home)+' – '+esc(m.away)+'</div><div class="odd">@'+esc(m.odds)+'</div></div>';
     h+='<div class="pick">'+esc(marketName(m.selection))+'</div>';
     h+='<div class="meta"><span class="badge '+rr[1]+'">'+rr[0]+'</span>';
@@ -435,7 +431,7 @@ async function go(t,btn){
   h+='<div class="section-title"><h2>Analiza piețelor</h2><span>'+esc((x.ranking||[]).length)+' evenimente</span></div>';
   for(const m of (x.ranking||[])){
    const b=m.best_market||m.top_market;if(!b)continue;
-   const pp=b.ticket_probability??b.probability,rr=x.minimum_probability?(m.best_market?['≥ 90%','solid']:['Sub prag','risk']):risk(pp),sc=sportClass(m);
+   const pp=b.ticket_probability??b.probability,rr=risk(pp),sc=sportClass(m);
    h+='<article class="match-card">';
    h+='<div class="match-top"><div><div class="league">'+esc(m.league||'Competiție')+(m.kickoff?' • '+esc(fmtDate(m.kickoff)):'')+'</div><div class="match" style="margin-top:4px">'+esc(m.home)+' – '+esc(m.away)+'</div></div><div><span class="badge '+sc+'">'+esc(sc.toUpperCase())+'</span> <span class="badge '+rr[1]+'">'+rr[0]+'</span></div></div>';
    h+='<div class="best"><div><div class="label">'+(m.best_market?'Estimare principală':'Doar informativ')+'</div><div class="best-pick">'+esc(marketName(b.market))+' @'+esc(b.bookmaker_odds)+'</div></div><div class="best-prob">'+esc(pp)+'%</div></div>';

@@ -138,7 +138,7 @@ def _has_prices(odds):
             _stage(q) for q in odds['goal_line_fixed']):
         return True
     one = _stage(odds.get("1x2") or odds.get("match_winner"))
-    if one and all((_num(one.get(k)) or 0) > 1.01 for k in ("home", "draw", "away")):
+    if one and all((_num(one.get(k)) or 0) > 1.00 for k in ("home", "draw", "away")):
         return True
 
     for key in (
@@ -156,7 +156,7 @@ def _has_prices(odds):
         "both_teams_to_score",
     ):
         s = _stage(odds.get(key))
-        if isinstance(s, dict) and any((_num(s.get(k)) or 0) > 1.01 for k in ("home", "away", "over", "under", "yes", "no")):
+        if isinstance(s, dict) and any((_num(s.get(k)) or 0) > 1.00 for k in ("home", "away", "over", "under", "yes", "no")):
             return True
     return False
 
@@ -239,7 +239,7 @@ def _total(lam, line, over):
 
 def _devig_pair(a, b):
     a, b = _num(a), _num(b)
-    if not a or not b or a <= 1.01 or b <= 1.01:
+    if not a or not b or a <= 1.00 or b <= 1.00:
         return None
     x, y = 1.0 / a, 1.0 / b
     z = x + y
@@ -248,7 +248,7 @@ def _devig_pair(a, b):
 
 def _devig_three(a, b, c):
     vals = [_num(a), _num(b), _num(c)]
-    if any(not x or x <= 1.01 for x in vals):
+    if any(not x or x <= 1.00 for x in vals):
         return None
     inv = [1.0 / x for x in vals]
     z = sum(inv)
@@ -279,7 +279,7 @@ def _book_probs(odds):
 
 def _add_group(out, names, model_probs, odds, source, model_weight=0.35):
     prices = [_num(o) for o in odds]
-    if any(not o or o <= 1.01 for o in prices):
+    if any(not o or o <= 1.00 for o in prices):
         return
 
     book = _book_probs(prices)
@@ -493,20 +493,18 @@ def _day_fixtures(day):
     return out
 
 
-FOOTBALL_MIN = .90
-MIN_LEG_PRICE = 1.15
+FOOTBALL_MIN = 0.0
+MIN_LEG_PRICE = 1.0  # Decimal prices must be strictly greater than 1.
 
 
 def price_allowed(pick, lower=0, upper=0):
     price = _num(pick.get('quoted_price', pick.get('bookmaker_odds')))
-    return (price is not None and math.isfinite(price)
+    return (price is not None and math.isfinite(price) and price > 1.0
             and max(MIN_LEG_PRICE, lower) <= price <= (upper or math.inf))
 
 
 def display_probability(p):
-    # A value below the cutoff cannot round up to an eligible percentage.
-    ceiling = 99.99 if p >= FOOTBALL_MIN else FOOTBALL_MIN * 100 - .01
-    return min(ceiling, round(p * 100, 2))
+    return min(99.99, round(p * 100, 2))
 
 
 def qualifies(pick):
@@ -514,12 +512,24 @@ def qualifies(pick):
     p = pick.get('model_fraction')
     if p is None:
         p = (_num(pick.get('ticket_probability') or pick.get('probability')) or 0)/100
-    return (FOOTBALL_MIN <= p <= 1 and not pick.get('suspicious')
+    return (FOOTBALL_MIN < p <= 1 and not pick.get('suspicious')
             and price_allowed(pick))
 
 
 def strict_rows(rows):
     return any('model_diagnostics' in row or row.get('strict_ticket') for row in rows)
+
+
+def unique_prices(options):
+    """Options arrive in probability order. Retain the best at each decimal price."""
+    seen = set()
+    result = []
+    for option in options:
+        price = option["bookmaker_odds"]
+        if price not in seen:
+            seen.add(price)
+            result.append(option)
+    return result
 
 
 def _combo_candidates(rows, target):
@@ -548,7 +558,7 @@ def _combo_candidates(rows, target):
             if odd is None or prob is None or p.get("suspicious"):
                 continue
             prob /= 100.0
-            if not ((MIN_LEG_PRICE if strict else 1.02) <= odd <= max_odd) or prob < min_prob:
+            if not ((MIN_LEG_PRICE if strict else 1.02) <= odd <= max_odd) or (not strict and prob < min_prob):
                 continue
             opts.append(
                 {
@@ -572,7 +582,7 @@ def _combo_candidates(rows, target):
                 ),
                 reverse=True,
             )
-            fixtures.append(opts[:10])
+            fixtures.append(unique_prices(opts) if strict else opts[:10])
 
     return fixtures
 
