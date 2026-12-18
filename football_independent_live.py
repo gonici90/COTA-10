@@ -6,6 +6,7 @@ Bet365 prices are read only after prediction, to price markets / calculate EV / 
 """
 import math, time
 import football_markets
+import history_store
 import market_engine
 from datetime import datetime, timezone
 
@@ -55,6 +56,14 @@ def _history(engine, fd, f, limited=False):
     cached = _HISTORY.get(key)
     if cached and now - cached[0] < TTL:
         return cached[1]
+    if not limited:
+        saved = history_store.load(key, TTL)
+        if saved is not None:
+            age, rows = saved
+            if len(_HISTORY) >= 128:
+                _HISTORY.pop(next(iter(_HISTORY)), None)
+            _HISTORY[key] = (now - age, rows)
+            return rows
     # Keep the exact UTC window and require complete pagination. Fall back
     # to the old page size on endpoints that reject the larger request.
     def fetch_pages(size):
@@ -79,6 +88,8 @@ def _history(engine, fd, f, limited=False):
         out = None
     if out is None:
         out = fetch_pages(50)
+    if not limited:
+        history_store.save(key, out)
     for old, (stamp, _) in list(_HISTORY.items()):
         if now - stamp >= TTL:
             _HISTORY.pop(old, None)
