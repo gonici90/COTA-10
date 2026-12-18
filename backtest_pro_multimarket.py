@@ -177,14 +177,22 @@ def _replay(meta, target, job_id=None, days=20):
     return dict(summary=partial,daily=selected[::-1])
 
 
+latest_review = None
+
 def audit_cached_archive():
+    global latest_review
     # Warm the default audit only from a complete Neon archive. Never call the provider.
     try:
         history_store.initialize()
         with _lock:
             meta = wf._load(None,20,cache_only=True)
             if meta and not meta['errors'] and meta['matches']:
-                _replay(meta,10.)
+                from ticket_review import review
+                daily = _replay(meta,10.,days=60)['daily']
+                for n in (20,60):
+                    report = review(daily[:n], meta['matches'])
+                    _log.info('TicketReview %s %s', n, report)
+                latest_review = dict(report, end=daily[0]['date'], start=daily[-1]['date'])
             else:
                 _log.info('V22 offline audit skipped: archive not complete')
     except Exception as exc:

@@ -47,6 +47,16 @@ def home():
     html=html.replace('ENGINE v15.0','ENGINE v24.0').replace('engine v15.0','engine v24.0')
     html=html.replace('API PRO v15 MULTIMARKET: motorul nu mai caută doar solist. Pentru fiecare meci compară 1/X/2 și Over/Under pe goal-line atunci când istoricul Pro conține cota Bet365 reală. Toate piețele concurează în același optimizer; maximum o selecție pe meci, fără cote inventate și fără look-ahead.','V24.0 · Fotbal. Analiza și simularea folosesc același model și rezultatele din zilele UTC anterioare. Simularea folosește filtrele implicite, ligile din arhivă și cotele de închidere sau deschidere disponibile. Cotele și meciurile pot diferi de cele din analiza live.')
     html=html.replace('<div id="out">','<section class="card" id="forecast24"><h3>Model adaptiv V24 · 1X2</h3><div id="metrics24">Se verifică arhiva…</div><p><a href="/v26" style="color:#8ce4b4">V26 · Evaluare XGBoost →</a></p><a href="/precizie" style="color:#8ce4b4">Test V25 și precizie pe ligi →</a></section>'+cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
+    from backtest_pro_multimarket import latest_review as audit
+    note = '<p>V24 estimează rezultatul final (1, X sau 2). Un motor separat alege selecțiile biletelor.</p>'
+    if audit and audit['groups'].get('total'):
+        from html import escape
+        g = audit['groups']['total']
+        note += (f"<p>Simulare la cota 10 · {escape(audit['start'])} – {escape(audit['end'])}<br>"
+                 f"Selecții cu profit, inclusiv parțial · {g['hits']} din {g['n']} ({g['observed']}%). "
+                 f"Estimarea medie inițială a fost {g['predicted']}%.<br>"
+                 f"Bilete cu profit · {audit['wins']} din {audit['tickets']}.</p>")
+    html = html.replace('<div id="metrics24">',note+'<div id="metrics24">',1)
     html = html.replace('const r=await fetch(url);', 'const r=await runAnalysis(url);', 1)
     return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))
 
