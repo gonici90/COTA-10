@@ -12,6 +12,7 @@ import adaptive_1x2 as base
 import backtest_pro_walkforward as wf
 import history_store as db
 import prospective26
+import archive26
 
 log = logging.getLogger('uvicorn.error')
 report = None
@@ -79,10 +80,10 @@ def predict(train,test):
     return booster.predict(matrix(test,False)).tolist()
 
 
-def backtest(samples,today):
+def backtest(samples,today,offsets=range(180,0,-10)):
     records=[]
     # Refresh the trees every ten days in the simulation. Inputs update daily.
-    for offset in range(180,0,-10):
+    for offset in offsets:
         start=(today-timedelta(days=offset)).isoformat()
         end=(today-timedelta(days=offset-10)).isoformat()
         train=[r for r in samples if r[0]<start]
@@ -172,6 +173,10 @@ def run(leagues,archives,today,game):
     selected={str(l['id']):archives[str(l['id'])] for l in leagues}
     samples,history=examples(selected,game,today)
     rows=backtest(samples,today)
+    older=backtest(samples,today,range(370,180,-10))
+    raw=sum(len(data['rows']) for data in selected.values())
+    archive=archive26.summarize(older,rows,raw,samples,metrics)
+    log.info('Archive26 %s',archive)
     groups=defaultdict(list)
     for r in rows:
         groups[r[1]].append(r)
@@ -188,9 +193,9 @@ def run(leagues,archives,today,game):
         log.info('Trial26 window %s %s',start,score)
     summary=metrics(rows)
     log.info('Trial26 total %s train=%s',summary,len(samples))
-    report=(windows,summary,by_league,None)
+    report=(windows,summary,by_league,None,archive)
     live=forward(selected,history,samples,today)
-    report=(windows,summary,by_league,live)
+    report=(windows,summary,by_league,live,archive)
     log.info('Trial26 prospective %s',live)
 
 
@@ -206,7 +211,7 @@ def page():
     <p>V26 folosește XGBoost pentru a ajusta estimările V24. Referința simplă folosește frecvența rezultatelor din ligă, cu o corecție pentru eșantioane mici. Comparația privește meciuri individuale.</p>"""
     if report is None:
         return html+'<meta http-equiv="refresh" content="45"><p>Raport indisponibil momentan. Pagina se reîncarcă automat.</p></html>'
-    windows,total,leagues,live=report
+    windows,total,leagues,live,archive=report
     def table(score):
         n=score['n']
         if not n:
@@ -221,10 +226,11 @@ def page():
         html+=prospective26.render(live,table)
     else:
         html+='<p>Se verifică registrul de prognoze. Pagina se reîncarcă automat.<meta http-equiv="refresh" content="30"></p>'
+    html+=archive26.render(archive,table)
     html+='<h2>Simulare istorică · 180 de zile</h2><p>Un scor Brier mai mic indică o eroare mai mică. Brier X măsoară doar egalurile. Modelul se reantrenează la fiecare 10 zile simulate cu date strict anterioare intervalului.</p>'+table(total)
     for dates,score in windows:
         html+=f'<h3>{dates}</h3>'+table(score)
-    html+='<h2>Rezultate pe ligi</h2><p>Eșantioanele mici pot fluctua mult.</p>'
+    html+='<h2>Rezultate pe ligi · ultimele 180 de zile</h2><p>Eșantioanele mici pot fluctua mult.</p>'
     for name,score in leagues:
         html+=f'<details><summary>{escape(name)} · {score["n"]} meciuri</summary>'+table(score)+'</details>'
     return html+'</html>'
