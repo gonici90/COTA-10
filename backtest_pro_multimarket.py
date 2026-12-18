@@ -193,8 +193,24 @@ def audit_cached_archive():
                     report = review(daily[:n], meta['matches'])
                     _log.info('TicketReview %s %s', n, report)
                 latest_review = dict(report, end=daily[0]['date'], start=daily[-1]['date'])
+                import market_coverage as mc
+                rows, counts, shapes = mc.coverage(meta['matches'], {d['date'] for d in daily}, archived_prices)
+                _log.info('Coverage60 %s',counts)
+                _log.info('MarketShapes %s',shapes)
             else:
                 _log.info('V22 offline audit skipped: archive not complete')
+                return
+        if daily[0]['date'] == '2026-12-17':
+            key = ('market-detail-check', daily[0]['date'])
+            if not history_store.load(key,86400):
+                history_store.save(key,[dict(started=True)])
+                if history_store.load(key,86400):
+                    token = wf.fd.BUDGET.set(3)
+                    try:
+                        for item in mc.sample(rows, archived_prices):
+                            _log.info('DetailCheck %s',item)
+                    finally:
+                        wf.fd.BUDGET.reset(token)
     except Exception as exc:
         _log.warning('V22 offline audit unavailable: %s',type(exc).__name__)
 
