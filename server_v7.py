@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse
 import server_v6
 import auto_data
 import backtest_engine
+import history_store
 import odds_sports
 
 app = server_v6.app
@@ -58,7 +59,10 @@ def start_backtest(
 def backtest_status(job_id: str = Query(..., min_length=1, max_length=64)):
     job = backtest_engine.status(job_id)
     if not job:
-        raise HTTPException(404, "Backtest inexistent sau expirat")
+        saved = history_store.load(('bt-result-v21',job_id),86400)
+        if saved and saved[1]:
+            return saved[1][0]
+        raise HTTPException(404, "Serverul a repornit sau rezultatul a expirat. Reia cu aceleași setări.")
     return job
 
 
@@ -80,7 +84,7 @@ BT_HTML = r'''
  </div>
  <div id="btProgress"></div>
  <div id="btOut"></div>
- <div class="bt-note">Prima rulare poate dura fiindcă planul Pro are limită de request-uri. Zilele deja descărcate se cache-uiesc și următoarele rulări pot fi mult mai rapide. Backtestul folosește cote pre-match/closing disponibile în Pro; tick-history complet este o facilitate separată.</div>
+ <div class="bt-note">Verificarea folosește până la 60 de zile din arhivă. Rezumatul acoperă doar perioada aleasă. Progresul se salvează la fiecare 10 zile calculate dacă arhiva este completă și Neon este disponibil. Backtestul folosește cote pre-match/closing disponibile în Pro; tick-history complet este o facilitate separată.</div>
 </section>
 '''
 
@@ -90,7 +94,7 @@ function btEsc(v){return String(v??'—').replace(/[&<>"']/g,s=>({'&':'&amp;','<
 function btStatusClass(s){return s==='WIN'?'bt-win':s==='LOSE'?'bt-loss':s==='PUSH'?'bt-push':'bt-no';}
 function btStatusText(s){return s==='WIN'?'CÂȘTIGAT':s==='LOSE'?'PIERDUT':s==='PUSH'?'PUSH':s==='NO_TICKET'?'FĂRĂ BILET':s==='UNSETTLED'?'NEEVALUAT':s;}
 function setBtButtons(disabled){document.querySelectorAll('.bt-buttons button').forEach(b=>b.disabled=disabled);}
-async function runBacktest(days){
+async function runBacktest(days,retry=0){
  const target=Number(document.getElementById('btTarget').value||0);
  const p=document.getElementById('btProgress'),o=document.getElementById('btOut');
  if(!target||target<1.05||target>500){document.getElementById('btTarget').focus();return}
@@ -100,21 +104,46 @@ async function runBacktest(days){
  try{
   const r=await fetch('/api/backtest/start?days='+encodeURIComponent(days)+'&target='+encodeURIComponent(target));
   const x=await r.json();if(!r.ok)throw Error(x.detail||'Eroare backtest');
-  pollBacktest(x.job_id);
+  const task={id:x.job_id,days,target,retry,stamp:Date.now()};
+  try{sessionStorage.setItem('bt21',JSON.stringify(task))}catch(e){}
+  pollBacktest(task);
  }catch(e){setBtButtons(false);p.innerHTML='<div class="panel error">'+btEsc(e.message)+'</div>'}
 }
-async function pollBacktest(jobId){
+async function pollBacktest(task,failures=0){
+ const jobId=task.id;
  const p=document.getElementById('btProgress');
  try{
-  const r=await fetch('/api/backtest/status?job_id='+encodeURIComponent(jobId));const x=await r.json();if(!r.ok)throw Error(x.detail||'Eroare status');
+  const r=await fetch('/api/backtest/status?job_id='+encodeURIComponent(jobId),{cache:'no-store'});
+  if(r.status===404 && !task.retry && new Date(task.stamp).toISOString().slice(0,10)===new Date().toISOString().slice(0,10)){
+    document.getElementById('btTarget').value=task.target;
+    return runBacktest(task.days,1);
+  }
+  if(r.status>=500)throw new TypeError('Server temporar indisponibil');
+  const x=await r.json();if(!r.ok)throw Error(x.detail||'Eroare status');
   if(x.status==='error'){throw Error(x.error||'Backtest eșuat')}
   const pct=Math.max(1,Math.min(100,Math.round((Number(x.progress||0)/Number(x.days||1))*100)));
   const part=x.partial||{};
   p.innerHTML='<div class="bt-progress"><b>'+pct+'% · '+btEsc(x.progress||0)+'/'+btEsc(x.days||0)+' zile</b>'+(x.current_day?' · '+btEsc(x.current_day):'')+(part.tickets!==undefined?' · bilete evaluate '+btEsc(part.tickets):'')+'<div class="bt-bar"><div class="bt-fill" style="width:'+pct+'%"></div></div></div>';
   if(x.status==='done'){setBtButtons(false);renderBacktest(x.result);return}
-  btPollTimer=setTimeout(()=>pollBacktest(jobId),1800);
- }catch(e){setBtButtons(false);p.innerHTML='<div class="panel error">'+btEsc(e.message)+'</div>'}
+  btPollTimer=setTimeout(()=>pollBacktest(task),2200);
+ }catch(e){
+  if((e instanceof TypeError||e instanceof SyntaxError)&&failures<8){
+   p.textContent='Reconectare la simulare…';
+   btPollTimer=setTimeout(()=>pollBacktest(task,failures+1),5000);
+   return;
+  }
+  setBtButtons(false);p.textContent=e.message;
+ }
 }
+window.addEventListener('DOMContentLoaded',()=>{
+ try{
+  const t=JSON.parse(sessionStorage.getItem('bt21'));
+  if(t&&t.id&&Date.now()-t.stamp<86400000){
+   document.getElementById('btTarget').value=t.target;
+   setBtButtons(true);pollBacktest(t);
+  }
+ }catch(e){}
+});
 function renderBacktest(result){
  const s=result.summary||{},rows=result.daily||[];let h='<div class="bt-summary">';
  h+='<div class="bt-stat"><b>'+btEsc(s.ticket_odds_requested)+'</b><span>Cotă dorită</span></div>';
@@ -125,6 +154,14 @@ function renderBacktest(result){
  h+='<div class="bt-stat"><b>'+(s.tickets?btEsc(s.roi)+'%':'—')+'</b><span>ROI</span></div></div>';
  h+='<div class="panel"><div class="meta"><span>'+btEsc(s.days_requested)+' zile</span><span>'+btEsc(s.fixtures_seen)+' meciuri găsite</span><span>'+btEsc(s.fixtures_analyzed)+' analizate</span><span>'+btEsc(s.no_ticket_days)+' zile fără bilet</span><span>'+btEsc(s.truncated_days)+' zile limitate la 50 meciuri</span></div></div>';
  h+='<div class="panel"><div class="meta">Fără preț utilizabil • '+btEsc(s.unavailable_prices)+' · Istoric insuficient • '+btEsc(s.insufficient_history)+' · Erori de încărcare • '+btEsc((s.api_errors||[]).length)+'</div>';
+ const audit=s.selection_audit;
+ if(s.archive_incomplete)h+='<p>Arhivă incompletă. Comparația este provizorie.</p>';
+ if(audit&&audit.n){
+  h+='<h3>Verificarea procentelor pe bilete</h3><p>'+btEsc(audit.n)+' selecții din '+btEsc(audit.days)+' zile. Pentru fiecare zi, ajustarea folosește doar rezultate anterioare. Biletele rămân aceleași.</p>';
+  h+='<div>Brut '+btEsc(audit.raw)+'% · Ajustat '+btEsc(audit.adjusted)+'% · Observat '+btEsc(audit.observed)+'%</div>';
+  h+='<p>Scor Brier pe selecții, mai mic e mai bine. Brut '+btEsc(audit.raw_brier)+' · Ajustat '+btEsc(audit.adjusted_brier)+'</p>';
+  h+='<p>'+(audit.active&&!s.archive_incomplete?'Ajustarea a trecut verificarea pe intervalul afișat.':'Datele nu justifică aplicarea ajustării pe acest interval.')+'</p>';
+ }else if(audit)h+='<p>Prea puține selecții anterioare pentru comparație. Sunt necesare 30 din cel puțin 10 zile.</p>';
  if(s.brier){
   const b=s.brier;
   h+='<h3>Precizia prognozelor 1X2</h3><p>Scor Brier pe '+btEsc(b.n)+' meciuri cu istoric suficient, inclusiv cele din afara biletelor. Mai mic înseamnă mai bine.</p>';

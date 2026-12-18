@@ -401,7 +401,7 @@ async function go(t,btn){
   if(x.excluded_by_price)h+='<div class="panel">Meciuri fără cote eligibile în intervalul ales · '+esc(x.excluded_by_price)+'</div>';
   if(x.suggested_combo){
    const c=x.suggested_combo,ok=!!c.target_met;
-   h+='<div class="section-title"><h2>Bilet recomandat</h2><span>'+esc(x.date)+' → '+esc(x.period_end)+'</span></div>';
+   h+='<div class="section-title"><h2>Simulare bilet</h2><span>'+esc(x.date)+' → '+esc(x.period_end)+'</span></div>';
    h+='<section class="ticket">';
    h+='<div class="ticket-head"><div><div class="ticket-label">'+esc(sportName)+' • COTA '+esc(t)+' • BEST BUILD</div><div class="ticket-odds">'+esc(c.combined_odds)+'</div></div>';
    h+='<div class="pill '+(ok?'good':'warn')+'">'+(ok?'● ȚINTĂ ATINSĂ':'● VARIANTĂ APROPIATĂ')+'</div></div>';
@@ -416,14 +416,20 @@ async function go(t,btn){
     h+='<div class="pick">'+esc(marketName(m.selection))+'</div>';
     h+='<div class="meta"><span class="badge '+rr[1]+'">'+rr[0]+'</span>';
     if(m.sport){const sc=sportClass(m);h+='<span class="badge '+sc+'">'+esc(sc.toUpperCase())+'</span>';}
-    h+='<span>'+esc(pp)+'% estimat</span>';
+    h+='<span>'+esc(pp)+'% · model brut</span>';
+    if(m.audit_probability!=null)h+='<span>'+esc(m.audit_probability)+'% · ajustare experimentală</span>';
     if(m.bookmaker)h+='<span>'+esc(m.bookmaker)+'</span>';
     if(m.kickoff)h+='<span>'+esc(fmtDate(m.kickoff))+'</span>';
     h+='</div></article>';
    }
+   if(currentSport==='football'){
+    const a=c.audit;
+    h+='<div class="meta">'+(a&&a.active?'Ajustarea folosește simulări anterioare. Cotele live pot diferi.':'Estimări brute. Nu există dovezi suficiente pentru o ajustare pe acest tip de bilet.')+'</div>';
+    if(a&&a.n)h+='<div class="meta">Ultimele 20 de zile · '+esc(a.n)+' selecții comparabile · model '+esc(a.raw)+'% · observat '+esc(a.observed)+'%</div>';
+   }
    h+='</div><div class="meta">¹ Estimare pentru toate selecțiile pe plus, presupunând că rezultatele sunt independente.</div></section>';
   }else{
-   h+='<div class="section-title"><h2>Bilet recomandat</h2></div>';
+   h+='<div class="section-title"><h2>Simulare bilet</h2></div>';
    h+='<div class="panel warn empty"><b>Nu există momentan o combinație suficient de apropiată de COTA '+esc(t)+'.</b>';
    h+='<div class="meta" style="justify-content:center;margin-top:10px">Candidate: '+esc(dg.candidate_matches??0)+' evenimente • '+esc(dg.candidate_selections??0)+' selecții • cea mai apropiată cotă '+esc(dg.closest_reachable_odds??'—')+'</div></div>';
   }
@@ -481,3 +487,4 @@ async function go(t,btn){
 </script>
 </body>
 </html>''')
+

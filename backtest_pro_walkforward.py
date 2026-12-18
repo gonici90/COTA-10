@@ -97,8 +97,9 @@ def _leagues():
     return uniq
 
 
-def _choose_leagues():
-    rows = _leagues()
+def _choose_leagues(rows=None):
+    if rows is None:
+        rows = _leagues()
     def score(pair):
         i, x = pair
         name = str(x.get("name") or "").lower()
@@ -196,9 +197,15 @@ def _score(f):
     return bt._score_values(f)
 
 
-def _load(job_id, days):
+def _load(job_id, days, *, cache_only=False):
     end_day = datetime.now(timezone.utc).date() - timedelta(days=1)
-    leagues = _choose_leagues()
+    if cache_only:
+        saved = history_store.load(('backtest-leagues-v1',),86400)
+        if not saved or not saved[1]:
+            return None
+        leagues = _choose_leagues(saved[1])
+    else:
+        leagues = _choose_leagues()
     matches, api_pages, cache_hits, errors = [], 0, 0, []
     for idx, league in enumerate(leagues):
         name = str(league.get("name") or league.get("id"))
@@ -208,7 +215,13 @@ def _load(job_id, days):
                 job["current_day"] = f"Istoric Pro: {name}"
                 job["progress"] = min(days - 1, int((idx / max(1, len(leagues))) * max(1, days // 3)))
         try:
-            rows, cached, pages = _league_range(league, end_day)
+            if cache_only:
+                saved = history_store.load(('backtest-odds-v17',int(league['id']),*_range_bounds(end_day)),86400)
+                if not saved or not saved[1]:
+                    return None
+                rows,cached,pages = saved[1],True,0
+            else:
+                rows, cached, pages = _league_range(league, end_day)
             for f in rows:
                 info = f.get('league')
                 info = info if isinstance(info, dict) else {'name': info or name}

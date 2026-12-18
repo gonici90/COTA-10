@@ -8,6 +8,7 @@ import server_v3
 import market_engine
 import odds_sports
 import ticket_constraints
+import ticket_calibration
 
 
 app = server_v3.app
@@ -138,6 +139,8 @@ def analyze(
         result["ranking"] = sorted(visible, key=lambda row: row["top_market"]["ticket_probability"], reverse=True)
     result["period_days_selected"] = days
     result["period_days_is_custom"] = True
+    if sport == 'football' and days == 1 and not result.get('ticket_constraints'):
+        ticket_calibration.attach(result,day,target)
     result["internal_target"] = round(target, 3)
     return result
 
@@ -245,3 +248,4 @@ def home():
 
     html = html.replace("esc(x.period_days_selected)+' zile'", "esc(x.period_days_selected)+(x.period_days_selected===1?' zi':' zile')")
     return HTMLResponse(html)
+

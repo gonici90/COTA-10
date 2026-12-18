@@ -1,6 +1,9 @@
 """Replay the default football pipeline with archived pre-match prices."""
 import time
 import logging
+import threading
+import history_store
+import ticket_calibration as calibration
 from collections import defaultdict
 from datetime import timedelta
 
@@ -110,17 +113,23 @@ def summary(days, target, daily, meta):
         s['brier'] = dict(n=total,adjusted=sum(d['comparison']['adjusted'] for d in daily))
         for key in ('baseline','current'):
             s['brier'][key] = round(sum(d['comparison'][key] for d in daily)/total,5)
-    s.update(mode='V20', note='Simulare cu prețuri de deschidere sau închidere și filtre implicite.',
+    s.update(mode='V21', selection_audit=calibration.report(daily), note='Simulare cu prețuri de deschidere sau închidere și filtre implicite.',
              unavailable_prices=sum(x['unavailable_prices'] for x in daily),
              insufficient_history=sum(x['insufficient_history'] for x in daily))
     return s
 
 
-def run_job(job_id, days, target):
-    try:
-        meta = wf._load(job_id, days)
-        end = meta['end_day']
-        start = end - timedelta(days=days-1)
+_lock = threading.Lock()
+_log = logging.getLogger('uvicorn.error')
+
+
+def _replay(meta, target, job_id=None, days=20):
+    end = meta['end_day']
+    key = calibration.key(end,target)
+    saved = history_store.load(key,86400) if not meta.get('errors') else None
+    daily = saved[1] if saved else []
+    if len(daily)<60:
+        start = end-timedelta(days=59)
         history, byday = defaultdict(list), defaultdict(list)
         for f in meta['matches']:
             day = wf._day(f)
@@ -131,24 +140,53 @@ def run_job(job_id, days, target):
                 f['fixture_id'] = str((day, wf._league_key(f), wf._teams(f)))
             history[wf._league_key(f)].append(f)
             byday[day].append(f)
-        daily = []
-        for i in range(days):
-            day = (start + timedelta(days=i)).isoformat()
-            daily.append(replay_day(day, byday[day], history, target))
-            partial = summary(days, target, daily, meta)
-            with bt.JOBS_LOCK:
-                bt.JOBS[job_id].update(current_day=day, progress=i+1, partial=partial)
-        logging.getLogger('uvicorn.error').info(
-            'Backtest v20 days=%s target=%s tickets=%s wins=%s roi=%s brier=%s calibration=%s errors=%s',
-            days, target, partial['tickets'], partial['wins'], partial['roi'], partial.get('brier'),
-            partial['calibration'].get('overall'), len(partial['api_errors']))
+        for i in range(len(daily),60):
+            day = (start+timedelta(days=i)).isoformat()
+            if job_id:
+                with bt.JOBS_LOCK:
+                    bt.JOBS[job_id].update(current_day=f'Verificare cronologică {i+1}/60 · {day}',
+                                           progress=min(days-1,days//3+i*(days-days//3)//60))
+            record = replay_day(day, byday[day], history, target)
+            calibration.evaluate(record,daily)
+            daily.append(record)
+            if not meta.get('errors') and len(daily)%10==0:
+                history_store.save(key,daily)
+    selected = daily[-days:]
+    partial = summary(days,target,selected,meta)
+    partial['archive_incomplete'] = bool(meta.get('errors'))
+    _log.info('V21 days=%s target=%s tickets=%s roi=%s raw=%s audit=%s errors=%s',
+              days,target,partial['tickets'],partial['roi'],partial['calibration'].get('overall'),
+              partial['selection_audit'],len(partial['api_errors']))
+    return dict(summary=partial,daily=selected[::-1])
+
+
+def audit_cached_archive():
+    # Warm the default audit only from a complete Neon archive. Never call the provider.
+    try:
+        history_store.initialize()
+        with _lock:
+            meta = wf._load(None,20,cache_only=True)
+            if meta and not meta['errors'] and meta['matches']:
+                _replay(meta,10.)
+            else:
+                _log.info('V21 offline audit skipped: archive not complete')
+    except Exception as exc:
+        _log.warning('V21 offline audit unavailable: %s',type(exc).__name__)
+
+
+def run_job(job_id, days, target):
+    try:
+        with _lock:
+            meta = wf._load(job_id, days)
+            result = _replay(meta,target,job_id,days)
         with bt.JOBS_LOCK:
-            bt.JOBS[job_id].update(status='done', finished_at=time.time(), current_day=None,
-                                   result=dict(summary=partial, daily=daily[::-1]))
+            bt.JOBS[job_id].update(status='done',finished_at=time.time(),current_day=None,
+                                   progress=days,partial=result['summary'],result=result)
+            snapshot = dict(bt.JOBS[job_id])
+        history_store.save(('bt-result-v21',job_id),[snapshot])
     except Exception as exc:
         with bt.JOBS_LOCK:
-            bt.JOBS[job_id].update(status='error', error=f'{type(exc).__name__}: {str(exc)[:500]}',
-                                   finished_at=time.time())
+            bt.JOBS[job_id].update(status='error', error=f'{type(exc).__name__}: {str(exc)[:500]}',finished_at=time.time())
 
 
 def install():
