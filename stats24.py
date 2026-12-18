@@ -197,6 +197,8 @@ def run():
                 if getattr(e,'status_code',0) in (401,403,429):
                     break
         if done==len(leagues) and done:
+            import forecast_audit
+            forecast_audit.build(leagues,archives,today,game)
             next_run = datetime.combine(today+timedelta(days=1),datetime.min.time(),timezone.utc).timestamp()
     except Exception as e:
         log.warning('Stats24 unavailable %s',type(e).__name__)
