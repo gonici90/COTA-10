@@ -17,16 +17,3 @@ def coverage(fixtures, dates, prices):
     return rows, dict(n=len(rows), raw=dict(raw), prematch=dict(accepted)), shapes
 
 
-def sample(rows, prices):
-    leagues, samples = set(), []
-    for f in reversed(rows):
-        lid = wf._league_key(f)
-        if lid in leagues or not prices(f) or not str(f.get('id') or f.get('fixture_id')).isdigit():
-            continue
-        leagues.add(lid)
-        full,_ = wf._full_odds(f)
-        samples.append(dict(inline=sorted(prices(f)), detail=sorted(full),
-                            prematch=sorted(k for k,v in prices({'odds': full}).items() if v)))
-        if len(samples) == 3:
-            break
-    return samples

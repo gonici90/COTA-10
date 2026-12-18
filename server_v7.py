@@ -44,12 +44,13 @@ def health():
 @app.get("/api/backtest/start")
 def start_backtest(
     days: int = Query(...),
+    detailed: bool = False,
     target: float = Query(10.0, ge=1.05, le=500.0),
 ):
     try:
         if not auto_data.plan()['bulk']:
             raise HTTPException(403, "Simularea extinsă necesită acces la cote în lot, disponibil pe PRO.")
-        job_id, created = backtest_engine.start(days, target)
+        job_id, created = backtest_engine.start(days, target, detailed)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"job_id": job_id, "created": created}
@@ -80,6 +81,8 @@ BT_HTML = r'''
  <div class="bt-head"><div><div class="bt-title">Backtest PRO</div><div class="bt-sub">Testează retrospectiv ce s-ar fi întâmplat dacă cereai zilnic o anumită cotă.</div></div><div class="engine">20 / 40 / 60 ZILE</div></div>
  <div class="bt-controls">
   <div class="bt-input"><label>Cotă dorită pe bilet</label><input id="btTarget" type="number" inputmode="decimal" min="1.05" max="500" step="0.1" value="10"></div>
+  <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="btDetail" style="width:20px;height:20px">Cote detaliate pentru fiecare meci</label>
+  <div class="bt-note">Rapid · lista generală poate conține doar cote 1X2. Detaliat · include și celelalte piețe disponibile înainte de start. Prima descărcare poate dura peste o oră pentru 60 de zile. Cotele salvate se refolosesc.</div>
   <div class="bt-buttons"><button onclick="runBacktest(20)">20 ZILE</button><button onclick="runBacktest(40)">40 ZILE</button><button onclick="runBacktest(60)">60 ZILE</button></div>
  </div>
  <div id="btProgress"></div>
@@ -93,8 +96,8 @@ let btPollTimer=null;
 function btEsc(v){return String(v??'—').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));}
 function btStatusClass(s){return s==='WIN'?'bt-win':s==='LOSE'?'bt-loss':s==='PUSH'?'bt-push':'bt-no';}
 function btStatusText(s){return s==='WIN'?'CÂȘTIGAT':s==='LOSE'?'PIERDUT':s==='PUSH'?'PUSH':s==='NO_TICKET'?'FĂRĂ BILET':s==='UNSETTLED'?'NEEVALUAT':s;}
-function setBtButtons(disabled){document.querySelectorAll('.bt-buttons button').forEach(b=>b.disabled=disabled);}
-async function runBacktest(days,retry=0){
+function setBtButtons(disabled){document.getElementById('btDetail').disabled=disabled;document.querySelectorAll('.bt-buttons button').forEach(b=>b.disabled=disabled);}
+async function runBacktest(days,retry=0,detailed=document.getElementById('btDetail').checked){
  const target=Number(document.getElementById('btTarget').value||0);
  const p=document.getElementById('btProgress'),o=document.getElementById('btOut');
  if(!target||target<1.05||target>500){document.getElementById('btTarget').focus();return}
@@ -102,9 +105,9 @@ async function runBacktest(days,retry=0){
  setBtButtons(true);o.innerHTML='';
  p.innerHTML='<div class="bt-progress"><b>Pornesc backtest '+days+' zile pentru cotă '+btEsc(target)+'...</b><div class="bt-bar"><div class="bt-fill" style="width:1%"></div></div></div>';
  try{
-  const r=await fetch('/api/backtest/start?days='+encodeURIComponent(days)+'&target='+encodeURIComponent(target));
+  const r=await fetch('/api/backtest/start?days='+encodeURIComponent(days)+'&target='+encodeURIComponent(target)+'&detailed='+detailed);
   const x=await r.json();if(!r.ok)throw Error(x.detail||'Eroare backtest');
-  const task={id:x.job_id,days,target,retry,stamp:Date.now()};
+  const task={id:x.job_id,days,target,retry,detailed,stamp:Date.now()};
   try{sessionStorage.setItem('bt21',JSON.stringify(task))}catch(e){}
   pollBacktest(task);
  }catch(e){setBtButtons(false);p.innerHTML='<div class="panel error">'+btEsc(e.message)+'</div>'}
@@ -116,7 +119,7 @@ async function pollBacktest(task,failures=0){
   const r=await fetch('/api/backtest/status?job_id='+encodeURIComponent(jobId),{cache:'no-store'});
   if(r.status===404 && !task.retry && new Date(task.stamp).toISOString().slice(0,10)===new Date().toISOString().slice(0,10)){
     document.getElementById('btTarget').value=task.target;
-    return runBacktest(task.days,1);
+    return runBacktest(task.days,1,!!task.detailed);
   }
   if(r.status>=500)throw new TypeError('Server temporar indisponibil');
   const x=await r.json();if(!r.ok)throw Error(x.detail||'Eroare status');
@@ -140,6 +143,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   const t=JSON.parse(sessionStorage.getItem('bt21'));
   if(t&&t.id&&Date.now()-t.stamp<86400000){
    document.getElementById('btTarget').value=t.target;
+   document.getElementById('btDetail').checked=!!t.detailed;
    setBtButtons(true);pollBacktest(t);
   }
  }catch(e){}
@@ -154,6 +158,14 @@ function renderBacktest(result){
  h+='<div class="bt-stat"><b>'+(s.tickets?btEsc(s.roi)+'%':'—')+'</b><span>ROI</span></div></div>';
  h+='<div class="panel"><div class="meta"><span>'+btEsc(s.days_requested)+' zile</span><span>'+btEsc(s.fixtures_seen)+' meciuri găsite</span><span>'+btEsc(s.fixtures_analyzed)+' analizate</span><span>'+btEsc(s.no_ticket_days)+' zile fără bilet</span><span>'+btEsc(s.truncated_days)+' zile limitate la 50 meciuri</span></div></div>';
  h+='<div class="panel"><div class="meta">Fără preț utilizabil • '+btEsc(s.unavailable_prices)+' · Istoric insuficient • '+btEsc(s.insufficient_history)+' · Erori de încărcare • '+btEsc((s.api_errors||[]).length)+'</div>';
+ if(s.market_coverage){
+  const c=s.market_coverage;
+  h+='<h3>'+(s.detailed?'Detaliat':'Rapid')+' · cote înainte de start</h3><p>Meciuri cu date de deschidere sau închidere din '+btEsc(c.n)+' meciuri cu scor. Selecțiile finale apar separat.</p>';
+  for(const [k,label] of [['1x2','1X2'],['goal_line','Total goluri'],['goal_line_fixed','Linii fixe de goluri'],['asian_handicap','Handicap asiatic'],['btts','Ambele marchează'],['corner_line','Cornere'],['card_line','Cartonașe']]){
+   h+='<div class="meta">'+label+' · '+btEsc(c.prematch[k]||0)+'</div>';
+  }
+  if(s.archive_incomplete) h+='<p>Arhivă incompletă. Verifică piețele disponibile și erorile de încărcare.</p>';
+ }
  const test=s.forecast_test;
  if(test){
   h+='<h3>Comparație pe aceleași zile</h3><p>Varianta de test combină modelul cu probabilitățile din cotele arhivate, fără marjă. A schimbat selecțiile în '+btEsc(test.changed)+' din '+btEsc(test.days)+' zile. Rezumatul de sus arată varianta inițială.</p>';

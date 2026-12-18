@@ -130,6 +130,10 @@ def summary(days, target, daily, meta):
     s.update(mode='V22', selection_audit=calibration.report(daily), note='Simulare cu prețuri de deschidere sau închidere și filtre implicite.',
              unavailable_prices=sum(x['unavailable_prices'] for x in daily),
              insufficient_history=sum(x['insufficient_history'] for x in daily))
+    import market_coverage
+    _,counts,_ = market_coverage.coverage(meta.get('matches',[]),{d['date'] for d in daily},archived_prices)
+    s['market_coverage'] = counts
+    s['detailed'] = bool(meta.get('detailed'))
     return s
 
 
@@ -200,17 +204,6 @@ def audit_cached_archive():
             else:
                 _log.info('V22 offline audit skipped: archive not complete')
                 return
-        if daily[0]['date'] == '2026-12-17':
-            key = ('market-detail-check', daily[0]['date'])
-            if not history_store.load(key,86400):
-                history_store.save(key,[dict(started=True)])
-                if history_store.load(key,86400):
-                    token = wf.fd.BUDGET.set(3)
-                    try:
-                        for item in mc.sample(rows, archived_prices):
-                            _log.info('DetailCheck %s',item)
-                    finally:
-                        wf.fd.BUDGET.reset(token)
     except Exception as exc:
         _log.warning('V22 offline audit unavailable: %s',type(exc).__name__)
 
@@ -219,7 +212,11 @@ def run_job(job_id, days, target):
     try:
         with _lock:
             meta = wf._load(job_id, days)
-            result = _replay(meta,target,job_id,days)
+            if bt.JOBS[job_id].get('detailed'):
+                from detailed_replay import run
+                result = run(meta,target,job_id,days)
+            else:
+                result = _replay(meta,target,job_id,days)
         with bt.JOBS_LOCK:
             bt.JOBS[job_id].update(status='done',finished_at=time.time(),current_day=None,
                                    progress=days,partial=result['summary'],result=result)

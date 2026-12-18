@@ -52,7 +52,7 @@ def home():
     if audit and audit['groups'].get('total'):
         from html import escape
         g = audit['groups']['total']
-        note += (f"<p>Simulare la cota 10 · {escape(audit['start'])} – {escape(audit['end'])}<br>"
+        note += (f"<p>Simulare rapidă din lista generală · cota 10 · {escape(audit['start'])} – {escape(audit['end'])}<br>"
                  f"Selecții cu profit, inclusiv parțial · {g['hits']} din {g['n']} ({g['observed']}%). "
                  f"Estimarea medie inițială a fost {g['predicted']}%.<br>"
                  f"Bilete cu profit · {audit['wins']} din {audit['tickets']}.</p>")

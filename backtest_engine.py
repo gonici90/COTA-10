@@ -402,7 +402,7 @@ def _run(job_id, days, target):
             JOBS[job_id].update({"status": "error", "error": f"{type(exc).__name__}: {str(exc)[:300]}", "finished_at": time.time()})
 
 
-def start(days, target):
+def start(days, target, detailed=False):
     days = int(days)
     target = float(target)
     if days not in {20, 40, 60}:
@@ -413,12 +413,12 @@ def start(days, target):
     with JOBS_LOCK:
         running = next((jid for jid, j in JOBS.items() if j.get("status") == "running"), None)
         if running:
-            if (JOBS[running]["days"], JOBS[running]["target"]) != (days, target):
+            if (JOBS[running]["days"], JOBS[running]["target"], JOBS[running].get("detailed",False)) != (days, target, detailed):
                 raise ValueError("Rulează deja o simulare cu alte setări. Reîncearcă după finalizare.")
             return running, False
         job_id = uuid.uuid4().hex[:12]
         JOBS[job_id] = {
-            "id": job_id,
+            "id": job_id, "detailed": detailed,
             "status": "running",
             "days": days,
             "target": target,
@@ -435,3 +435,4 @@ def status(job_id):
     with JOBS_LOCK:
         job = JOBS.get(job_id)
         return dict(job) if job else None
+
