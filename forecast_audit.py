@@ -6,6 +6,7 @@ from itertools import groupby
 import logging
 import random
 import draw_report
+import goal_model_v25 as candidate
 
 import adaptive_1x2 as model
 import backtest_pro_walkforward as wf
@@ -13,9 +14,11 @@ import backtest_pro_walkforward as wf
 log = logging.getLogger('uvicorn.error')
 NAMES = ('V23', 'Scurt cu statistici', 'Extins fără statistici', 'V24')
 latest = []
+comparison25 = []
 
 
-def replay(rows,today,game):
+def replay(rows,today,game,horizon=120):
+    league = candidate.League()
     past = []
     output = []
     for day,group in groupby(sorted(rows,key=lambda r:r['day']),key=lambda r:r['day']):
@@ -23,7 +26,7 @@ def replay(rows,today,game):
         age = (today-today.fromisoformat(day)).days
         if age<1:
             break
-        if age<=120:
+        if age<=horizon:
             cutoff = (today-timedelta(days=age+wf.WARMUP_DAYS)).isoformat()
             recent = tuple(g for g in past if g[0]>=cutoff)
             counts = Counter(t for g in recent for t in g[1:3])
@@ -39,7 +42,11 @@ def replay(rows,today,game):
                     p = model.probabilities(*fit,h,a)[0]
                     top = max(range(3),key=p.__getitem__)
                     scores.append((int(top==actual),sum((v-(j==actual))**2 for j,v in enumerate(p)),p[top],top,p))
+                p = league.predict(h,a)
+                top = max(range(3),key=p.__getitem__)
+                scores.append((int(top==actual),sum((v-(j==actual))**2 for j,v in enumerate(p)),p[top],top,p))
                 output.append((age,scores,actual))
+        league.update_day(batch)
         past.extend(game(r) for r in batch)
     return output
 
@@ -51,11 +58,11 @@ def metrics(rows):
             for j in range(4)]
 
 
-def interval(rows):
+def interval(rows,left=0,right=3):
     # Resample whole UTC matchdays, keeping forecasts paired.
     groups = defaultdict(list)
     for age,s,_ in rows:
-        groups[age].append((s[3][0]-s[0][0],s[3][1]-s[0][1]))
+        groups[age].append((s[right][0]-s[left][0],s[right][1]-s[left][1]))
     if len(groups)<2:
         return []
     days = [(len(g),sum(x for x,y in g),sum(y for x,y in g)) for g in groups.values()]
@@ -84,7 +91,8 @@ def summarize(rows):
 
 
 def build(leagues,archives,today,game):
-    global latest
+    global latest,comparison25
+    control = []
     samples = [[],[]]
     tables = [[],[]]
     for league in leagues:
@@ -94,7 +102,8 @@ def build(leagues,archives,today,game):
         if isinstance(country,dict):
             country = country.get('name')
         label = f'{country} · {name}' if country else name+' #'+lid
-        records = replay(archives[lid]['rows'],today,game)
+        records = replay(archives[lid]['rows'],today,game,horizon=180)
+        control.extend(r for r in records if r[0]>120)
         detail = []
         for i in range(2):
             rows = [r for r in records if (r[0]-1)//60==i]
@@ -113,6 +122,13 @@ def build(leagues,archives,today,game):
         log.info("Draw24 %s %s",dates,summary["draws"])
         reports.append((dates,summary,tables[i]))
     log.info("Draw24 combined %s",draw_report.summarize(samples[0]+samples[1]))
+    trial = []
+    for i,rows in enumerate([*samples,control]):
+        dates = f'{today-timedelta(days=60*(i+1))} – {today-timedelta(days=60*i+1)}'
+        data = candidate.summary(rows,interval)
+        log.info('Trial25 %s %s',dates,data)
+        trial.append((dates,data))
+    comparison25 = trial
     latest = reports
 
 
@@ -129,6 +145,7 @@ def page():
     <p>Comparăm rezultatul cel mai probabil cu scorul final pe aceleași meciuri. Folosim numai zilele UTC anterioare fiecărui meci. Un scor Brier mai mic înseamnă probabilități mai precise.</p>"""
     if not latest:
         return html+'<meta http-equiv="refresh" content="30"><p>Raportul complet nu este încă disponibil. Pagina se reîncarcă automat.</p></html>'
+    html+=candidate.render(comparison25)
     html+=f'<p>Istoric scurt de {wf.WARMUP_DAYS} zile și istoric extins până la începutul arhivei de 365 de zile. V23 folosește istoricul scurt fără statistici suplimentare, iar V24 istoricul extins cu statistici.</p>'
     for dates,s,table in latest:
         n = s['n']
@@ -154,4 +171,4 @@ def page():
                 html+=f'<td>{100*v/count:.1f}%</td>' if count else '<td>—</td>'
             html+='</tr>'
         html+='</table></details></section>'
-    return html+'<p>Ambele perioade sunt istorice. Rezultatele se referă la meciuri individuale și nu indică profitabilitatea biletelor.</p></html>'
+    return html+'<p>Toate perioadele sunt istorice. Rezultatele se referă la meciuri individuale și nu indică profitabilitatea biletelor.</p></html>'
