@@ -11,6 +11,7 @@ import time
 import adaptive_1x2 as base
 import backtest_pro_walkforward as wf
 import history_store as db
+import prospective26
 
 log = logging.getLogger('uvicorn.error')
 report = None
@@ -126,11 +127,6 @@ SETTLE="""INSERT INTO cota26_results(fid,outcome)
  ON f.fid=x.fid AND f.lid=x.lid AND f.home=x.h AND f.away=x.a
  AND (f.kickoff AT TIME ZONE 'UTC')::date=x.d
  WHERE f.kickoff<clock_timestamp() ON CONFLICT DO NOTHING"""
-READ="""SELECT count(*),coalesce(jsonb_agg(jsonb_build_array(f.kickoff,f.lid,r.outcome,f.probabilities))
- FILTER (WHERE r.outcome IS NOT NULL),'[]'::jsonb)
- FROM cota26_forecasts f LEFT JOIN cota26_results r USING(fid)"""
-
-
 def scheduled(fixtures,history,samples,day):
     import market_engine as engine
     pending,items=[],[]
@@ -168,9 +164,7 @@ def forward(archives,history,samples,today):
                 db._query(INSERT,(json.dumps(items,allow_nan=False),))
         except Exception as exc:
             log.warning('Trial26 schedule %s %s',day,type(exc).__name__)
-    row=db._query(READ,read=True)
-    if row:
-        return row[0],metrics(row[1])
+    return prospective26.read(db,metrics)
 
 
 def run(leagues,archives,today,game):
@@ -224,9 +218,9 @@ def page():
         return body+'</table>'
     html+='<h2>Prognoze salvate înainte de meci</h2>'
     if live:
-        html+=f'<p>{live[0]} salvate în total · {live[1]["n"]} cu rezultat confirmat.</p>'+table(live[1])
+        html+=prospective26.render(live,table)
     else:
-        html+='<p>Se verifică registrul de prognoze. Reîncarcă pagina mai târziu.</p>'
+        html+='<p>Se verifică registrul de prognoze. Pagina se reîncarcă automat.<meta http-equiv="refresh" content="30"></p>'
     html+='<h2>Simulare istorică · 180 de zile</h2><p>Un scor Brier mai mic indică o eroare mai mică. Brier X măsoară doar egalurile. Modelul se reantrenează la fiecare 10 zile simulate cu date strict anterioare intervalului.</p>'+table(total)
     for dates,score in windows:
         html+=f'<h3>{dates}</h3>'+table(score)
