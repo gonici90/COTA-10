@@ -1,4 +1,4 @@
-"""Analiza Cota AI v22.0: odds-independent LIVE football model."""
+"""Analiza Cota AI v23.0: odds-independent LIVE football model."""
 from fastapi.responses import HTMLResponse
 import server_v18
 import market_engine, auto_data
@@ -10,7 +10,7 @@ import cup_schedule
 app.include_router(cup_schedule.router)
 import football_archive
 app.include_router(football_archive.router)
-app.version='22.0'
+app.version='23.0'
 
 def _drop(path):
     app.router.routes[:]=[r for r in app.router.routes if not (getattr(r,'path',None)==path and 'GET' in (getattr(r,'methods',None) or set()))]
@@ -18,13 +18,13 @@ for _p in ('/','/health'): _drop(_p)
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'22.0','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V22.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
+    return {'status':'ok','version':'23.0','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V23.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
 
 @app.get('/',response_class=HTMLResponse)
 def home():
     response=server_v18.home(); html=response.body.decode('utf-8')
-    html=html.replace('ENGINE v15.0','ENGINE v22.0').replace('engine v15.0','engine v22.0')
-    html=html.replace('API PRO v15 MULTIMARKET: motorul nu mai caută doar solist. Pentru fiecare meci compară 1/X/2 și Over/Under pe goal-line atunci când istoricul Pro conține cota Bet365 reală. Toate piețele concurează în același optimizer; maximum o selecție pe meci, fără cote inventate și fără look-ahead.','V22.0 · Fotbal. Analiza și simularea folosesc același model și rezultatele din zilele UTC anterioare. Simularea folosește filtrele implicite, ligile din arhivă și cotele de închidere sau deschidere disponibile. Cotele și meciurile pot diferi de cele din analiza live.')
+    html=html.replace('ENGINE v15.0','ENGINE v23.0').replace('engine v15.0','engine v23.0')
+    html=html.replace('API PRO v15 MULTIMARKET: motorul nu mai caută doar solist. Pentru fiecare meci compară 1/X/2 și Over/Under pe goal-line atunci când istoricul Pro conține cota Bet365 reală. Toate piețele concurează în același optimizer; maximum o selecție pe meci, fără cote inventate și fără look-ahead.','V23.0 · Fotbal. Analiza și simularea folosesc același model și rezultatele din zilele UTC anterioare. Simularea folosește filtrele implicite, ligile din arhivă și cotele de închidere sau deschidere disponibile. Cotele și meciurile pot diferi de cele din analiza live.')
     html=html.replace('<div id="out">',cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
     html = html.replace('const r=await fetch(url);', 'const r=await runAnalysis(url);', 1)
     return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))

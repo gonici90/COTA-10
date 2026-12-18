@@ -4,7 +4,7 @@ import math
 import statistics
 import history_store
 
-VERSION = 'v22-1'
+VERSION = 'v23-1'
 
 def logit(p):
     p = max(.001, min(.999,p))

@@ -5,6 +5,7 @@ recent form, home/away scoring, league scoring environment, Elo and a small H2H 
 Bet365 prices are read only after prediction, to price markets / calculate EV / build tickets.
 """
 import math, time
+import adaptive_1x2
 import football_markets
 import history_store
 import league_model
@@ -167,6 +168,7 @@ def _independent_model(engine, f, history):
     baseline = probs(lh,la)
     (lh,la), validation = league_model.forecast(hist,home,away,(lh,la))
     predicted = probs(lh,la)
+    diag["adaptive_1x2"] = adaptive_1x2.forecast(hist,*wf._teams(f))
     diag.update(validation, baseline_1x2=baseline, predicted_1x2=predicted,
                 h2h_matches=h2hn, h2h_goal_adjustment=round(adj,3))
     return dict(zip(('1','X','2','lh','la'),(*predicted,lh,la))),diag

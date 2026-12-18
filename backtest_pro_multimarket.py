@@ -1,6 +1,7 @@
 """Replay the default football pipeline with archived pre-match prices."""
 import time
 import logging
+import adaptive_1x2
 import forecast_comparison as fc
 import threading
 import history_store
@@ -25,7 +26,7 @@ def archived_prices(f):
 def replay_day(day, fixtures, history, target, previous=()):
     rows, results = [], {}
     missing = insufficient = 0
-    comparison = dict(n=0, baseline=0., current=0., adjusted=0)
+    comparison = dict(n=0, baseline=0., current=0., adjusted=0, adaptive=0., current_hits=0, adaptive_hits=0)
     for f in fixtures:
         if None in wf._score(f):
             continue
@@ -37,7 +38,9 @@ def replay_day(day, fixtures, history, target, previous=()):
             actual = (h > a, h == a, h < a)
             comparison['n'] += 1
             comparison['adjusted'] += int(diag['league_weight'] > 0)
-            for key, field in [('baseline','baseline_1x2'),('current','predicted_1x2')]:
+            for key, field in [('baseline','baseline_1x2'),('current','predicted_1x2'),('adaptive','adaptive_1x2')]:
+                if key != 'baseline':
+                    comparison[key+'_hits'] += int(actual[max(range(3),key=diag[field].__getitem__)])
                 comparison[key] += sum((p-y)**2 for p,y in zip(diag[field], actual))
         if not prices:
             missing += 1
@@ -122,11 +125,7 @@ class Accuracy:
 
 def summary(days, target, daily, meta):
     s = reporting._summary(days, target, daily, meta, Accuracy(daily))
-    total = sum(d['comparison']['n'] for d in daily)
-    if total:
-        s['brier'] = dict(n=total,adjusted=sum(d['comparison']['adjusted'] for d in daily))
-        for key in ('baseline','current'):
-            s['brier'][key] = round(sum(d['comparison'][key] for d in daily)/total,5)
+    s['brier'] = adaptive_1x2.report(daily) or None
     s['forecast_test']=fc.metrics(daily)
     s.update(mode='V22', selection_audit=calibration.report(daily), note='Simulare cu prețuri de deschidere sau închidere și filtre implicite.',
              unavailable_prices=sum(x['unavailable_prices'] for x in daily),
@@ -170,6 +169,7 @@ def _replay(meta, target, job_id=None, days=20):
     partial = summary(days,target,selected,meta)
     partial['archive_incomplete'] = bool(meta.get('errors'))
     for window in (20,60):
+        _log.info('Learn23 days=%s %s',window,adaptive_1x2.report(daily[-window:]))
         _log.info('Comparison22 %s %s %s',window,target,fc.metrics(daily[-window:]))
     _log.info('V22 days=%s target=%s tickets=%s roi=%s raw=%s audit=%s errors=%s',
               days,target,partial['tickets'],partial['roi'],partial['calibration'].get('overall'),

@@ -447,6 +447,7 @@ async function go(t,btn){
    if(b.quote_count)h+='<span>'+esc(b.quote_count)+' surse</span>';
    if(m.model_diagnostics){
     const a=m.model_diagnostics;
+    if(a.adaptive_1x2)h+='<span>Model adaptiv 1X2 · '+a.adaptive_1x2.map((p,i)=>['Gazde','Egal','Oaspeți'][i]+' '+(100*p).toFixed(1)+'%').join(' · ')+' · antrenat pe '+esc(a.history_matches)+' meciuri din ligă</span>';
     h+='<span>Ultimele meciuri • '+esc(a.home_sample)+' gazde / '+esc(a.away_sample)+' oaspeți</span>';
     h+='<span>Directe • '+esc(a.h2h_matches)+'</span><span>Acoperire '+esc(m.confidence)+'</span>';
     if(b.refunded_stake_pct>0)h+='<span>Rambursare medie estimată • '+esc(b.refunded_stake_pct)+'% din miză</span>';

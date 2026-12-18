@@ -173,6 +173,14 @@ function renderBacktest(result){
  }else if(audit)h+='<p>Prea puține selecții anterioare pentru comparație. Sunt necesare 30 din cel puțin 10 zile.</p>';
  if(s.brier){
   const b=s.brier;
+  if(b.adaptive!=null){
+   h+='<h3>Model adaptiv 1X2</h3><p>Învață din rezultatele zilelor anterioare. Comparăm rezultatul cel mai probabil cu cel final pe aceleași '+btEsc(b.n)+' meciuri.</p>';
+   for(const [key,title] of [['current','Referință'],['adaptive','Adaptiv']]){
+    const hits=b[key+'_hits'];
+    h+='<div class="meta">'+title+' · '+btEsc(hits)+' corecte ('+(100*hits/b.n).toFixed(1)+'%) · Brier '+btEsc(b[key])+'</div>';
+   }
+   h+='<p>Procentele se referă la meciuri individuale. Modelul adaptiv este evaluat separat de bilete.</p>';
+  }
   h+='<h3>Precizia prognozelor 1X2</h3><p>Scor Brier pe '+btEsc(b.n)+' meciuri cu istoric suficient, inclusiv cele din afara biletelor. Mai mic înseamnă mai bine.</p>';
   h+='<div class="meta">Model de bază corectat · '+btEsc(b.baseline)+'<br>Model actual · '+btEsc(b.current)+'<br>Ajustare după adversari · '+btEsc(b.adjusted)+' meciuri</div>';
  }
