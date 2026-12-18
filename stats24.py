@@ -199,6 +199,11 @@ def run():
         if done==len(leagues) and done:
             import forecast_audit
             forecast_audit.build(leagues,archives,today,game)
+            try:
+                import trial26
+                trial26.run(leagues,archives,today,game)
+            except Exception:
+                log.exception('Trial26 unavailable')
             next_run = datetime.combine(today+timedelta(days=1),datetime.min.time(),timezone.utc).timestamp()
     except Exception as e:
         log.warning('Stats24 unavailable %s',type(e).__name__)
