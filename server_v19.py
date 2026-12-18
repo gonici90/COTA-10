@@ -4,6 +4,7 @@ import server_v18
 import stats24
 import market_engine, auto_data
 import football_independent_live
+import football_hybrid_patch
 
 football_independent_live.install(market_engine,auto_data)
 app=server_v18.app
@@ -92,11 +93,16 @@ _jobs = {}
 _headers = {'Cache-Control': 'no-store'}
 
 
-def _run(params):
+def _run(params, tracker):
     stats24.refresh()
     start = time.monotonic()
     try:
-        result = analyze(**params)
+        token = football_hybrid_patch.progress.set(tracker)
+        try:
+            result = analyze(**params)
+        finally:
+            football_hybrid_patch.progress.reset(token)
+        logging.getLogger('uvicorn.error').info('Live coverage %s',tracker)
         logging.getLogger('uvicorn.error').info(
             'Analysis finished: days=%s attempted=%s seconds=%.1f',
             params['period_days'], result.get('attempted'), time.monotonic()-start)
@@ -132,7 +138,8 @@ def start_analysis(**params):
         if len(_jobs) >= 12:
             del _jobs[next(k for k, j in _jobs.items() if 'finished' in j)]
         key = secrets.token_hex(16)
-        job = _jobs[key] = {'params': params, 'future': _pool.submit(_run, params)}
+        tracker = {}
+        job = _jobs[key] = {'params': params, 'tracker':tracker, 'future': _pool.submit(_run, params, tracker)}
         job['future'].add_done_callback(lambda _: _finish(job))
         return {'id': key}
 
@@ -145,7 +152,7 @@ def analysis_status(key: str):
         raise HTTPException(404, 'Analiza a expirat sau serverul a repornit. Reia analiza.')
     future = job['future']
     if not future.done():
-        return JSONResponse({'running': future.running()}, status_code=202, headers=_headers)
+        return JSONResponse({'running': future.running(), **job['tracker']}, status_code=202, headers=_headers)
     return future.result()
 
 
@@ -205,8 +212,8 @@ async function runAnalysis(url){
   while(true){
     const r = await request('/api/analysis/status/'+id,'GET');
     if(r.status !== 202) return r;
-    const {running} = await r.json();
-    note((running?'Analiza continuă pe server':'Analiza așteaptă la rând')+' · '+Math.floor((Date.now()-started)/1000)+' s');
+    const {running,done,total,detailed} = await r.json();
+    note((total ? (done===total?'Se compară selecțiile':'Meciuri verificate '+done+'/'+total+' · cote detaliate '+detailed) : running?'Se încarcă programul':'Analiza așteaptă la rând')+' · '+Math.floor((Date.now()-started)/1000)+' s');
     await wait(2500);
   }
 }

@@ -396,6 +396,12 @@ async function go(t,btn){
        (summary.bulk_failed?'<p>Cotele în lot sunt parțial sau complet indisponibile.</p>':'')+
        (summary.plan==='pro'?'<p>Cupele naționale lipsesc din Pro. Vezi programul separat de mai sus.</p>':'')+'</div>';
   }
+  if(x.hybrid && x.hybrid.deep_odds_requested){
+    const scan=x.hybrid;
+    h+='<div class="panel">Cote detaliate · '+esc(scan.deep_odds_enriched)+' din '+esc(scan.deep_odds_requested)+' meciuri · '+esc(scan.markets)+' selecții evaluate înainte de filtre</div>';
+    if(scan.missing?.length)h+='<div class="panel warn">Cote detaliate indisponibile. Am verificat doar datele din lista generală pentru '+esc(scan.missing.join(', '))+'.</div>';
+  }
+  if(x.hybrid?.started)h+='<div class="panel">Meciuri excluse pentru că au început · '+esc(x.hybrid.started)+'</div>';
   if(x.plan_notice||x.unprocessed)h+='<div class="panel warn">'+esc(x.plan_notice||'Analiză parțială')+(x.unprocessed?' · '+esc(x.unprocessed)+(x.unprocessed===1?' meci neverificat':' meciuri neverificate'):'')+'</div>';
   if(x.insufficient_history)h+='<div class="panel">Istoric insuficient pentru '+esc(x.insufficient_history)+' meciuri. Sunt necesare cel puțin 6 rezultate pentru fiecare echipă.</div>';
   if(x.excluded_by_price)h+='<div class="panel">Meciuri fără cote eligibile în intervalul ales · '+esc(x.excluded_by_price)+'</div>';
