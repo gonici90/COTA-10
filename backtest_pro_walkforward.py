@@ -16,6 +16,7 @@ from itertools import combinations
 from pathlib import Path
 
 import auto_data as fd
+import history_store
 import backtest_engine as bt
 import market_engine
 
@@ -71,6 +72,12 @@ def _leagues():
         rows = cached.get("rows") or []
         if rows:
             return rows
+    key = ('backtest-leagues-v1',)
+    saved = history_store.load(key, 86400)
+    if saved and saved[1]:
+        age, rows = saved
+        _write(p, {"saved_at": time.time() - age, "rows": rows})
+        return rows
     out = []
     for page in range(1, 5):
         raw = fd._get("/leagues", {"page": page, "per_page": 100, "lang": "en"})
@@ -84,6 +91,8 @@ def _leagues():
         if lid is None or lid in seen:
             continue
         seen.add(lid); uniq.append(x)
+    if not pag.get("has_more"):
+        history_store.save(key, uniq)
     _write(p, {"saved_at": time.time(), "rows": uniq})
     return uniq
 
@@ -119,6 +128,13 @@ def _league_range(league, end_day):
     cached = _read(p)
     if isinstance(cached, dict) and isinstance(cached.get("matches"), list):
         return cached["matches"], True, int(cached.get("pages") or 0)
+    # Historical prices must never share keys with live model inputs.
+    key = ('backtest-odds-v17', lid, start_ts, end_ts)
+    saved = history_store.load(key, 86400)
+    if saved and saved[1]:
+        rows = saved[1]
+        _write(p, {"league": league, "pages": 0, "matches": rows})
+        return rows, True, 0
     out, pages = [], 0
     for page in range(1, 14):
         raw = fd._get(
@@ -138,6 +154,7 @@ def _league_range(league, end_day):
         if fid in seen:
             continue
         seen.add(fid); uniq.append(f)
+    history_store.save(key, uniq)
     _write(p, {"league": league, "pages": pages, "matches": uniq})
     return uniq, False, pages
 
@@ -552,3 +569,4 @@ def run_job(job_id, days, target):
 
 def install():
     bt._run = run_job
+
