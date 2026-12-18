@@ -1,6 +1,7 @@
 """Replay the default football pipeline with archived pre-match prices."""
 import time
 import logging
+import forecast_comparison as fc
 import threading
 import history_store
 import ticket_calibration as calibration
@@ -21,7 +22,7 @@ def archived_prices(f):
             or (isinstance(value, dict) and isinstance(value.get('closing') or value.get('opening'), dict))}
 
 
-def replay_day(day, fixtures, history, target):
+def replay_day(day, fixtures, history, target, previous=()):
     rows, results = [], {}
     missing = insufficient = 0
     comparison = dict(n=0, baseline=0., current=0., adjusted=0)
@@ -54,6 +55,19 @@ def replay_day(day, fixtures, history, target):
                   analyzed=len(rows), comparison=comparison, unavailable_prices=missing,
                   insufficient_history=insufficient, actual_odds=None, legs=0,
                   profit=0., status='NO_TICKET', leg_results=[])
+    coeff=fc.weights(d for d in previous if d['date']<day)
+    alternative,_=engine.build_combo(fc.alternative(rows,coeff),target)
+    def signature(ticket):
+        return {(leg['fixture_id'],leg['selection']) for leg in (ticket or {}).get('matches',[])}
+    # Freeze BOTH tickets before reading any settlement or updating weights.
+    candidate=settle(dict(record,leg_results=[]),alternative,results)
+    record['changed']=signature(combo)!=signature(alternative)
+    record['candidate']=candidate
+    record['training'],record['paired_errors']=fc.learn(rows,results,coeff)
+    return settle(record,combo,results)
+
+
+def settle(record,combo,results):
     if not combo:
         return record
     record.update(actual_odds=combo['combined_odds'], legs=len(combo['matches']),
@@ -113,7 +127,8 @@ def summary(days, target, daily, meta):
         s['brier'] = dict(n=total,adjusted=sum(d['comparison']['adjusted'] for d in daily))
         for key in ('baseline','current'):
             s['brier'][key] = round(sum(d['comparison'][key] for d in daily)/total,5)
-    s.update(mode='V21', selection_audit=calibration.report(daily), note='Simulare cu prețuri de deschidere sau închidere și filtre implicite.',
+    s['forecast_test']=fc.metrics(daily)
+    s.update(mode='V22', selection_audit=calibration.report(daily), note='Simulare cu prețuri de deschidere sau închidere și filtre implicite.',
              unavailable_prices=sum(x['unavailable_prices'] for x in daily),
              insufficient_history=sum(x['insufficient_history'] for x in daily))
     return s
@@ -146,7 +161,7 @@ def _replay(meta, target, job_id=None, days=20):
                 with bt.JOBS_LOCK:
                     bt.JOBS[job_id].update(current_day=f'Verificare cronologică {i+1}/60 · {day}',
                                            progress=min(days-1,days//3+i*(days-days//3)//60))
-            record = replay_day(day, byday[day], history, target)
+            record = replay_day(day, byday[day], history, target,daily)
             calibration.evaluate(record,daily)
             daily.append(record)
             if not meta.get('errors') and len(daily)%10==0:
@@ -154,7 +169,9 @@ def _replay(meta, target, job_id=None, days=20):
     selected = daily[-days:]
     partial = summary(days,target,selected,meta)
     partial['archive_incomplete'] = bool(meta.get('errors'))
-    _log.info('V21 days=%s target=%s tickets=%s roi=%s raw=%s audit=%s errors=%s',
+    for window in (20,60):
+        _log.info('Comparison22 %s %s %s',window,target,fc.metrics(daily[-window:]))
+    _log.info('V22 days=%s target=%s tickets=%s roi=%s raw=%s audit=%s errors=%s',
               days,target,partial['tickets'],partial['roi'],partial['calibration'].get('overall'),
               partial['selection_audit'],len(partial['api_errors']))
     return dict(summary=partial,daily=selected[::-1])
@@ -169,9 +186,9 @@ def audit_cached_archive():
             if meta and not meta['errors'] and meta['matches']:
                 _replay(meta,10.)
             else:
-                _log.info('V21 offline audit skipped: archive not complete')
+                _log.info('V22 offline audit skipped: archive not complete')
     except Exception as exc:
-        _log.warning('V21 offline audit unavailable: %s',type(exc).__name__)
+        _log.warning('V22 offline audit unavailable: %s',type(exc).__name__)
 
 
 def run_job(job_id, days, target):

@@ -154,6 +154,15 @@ function renderBacktest(result){
  h+='<div class="bt-stat"><b>'+(s.tickets?btEsc(s.roi)+'%':'—')+'</b><span>ROI</span></div></div>';
  h+='<div class="panel"><div class="meta"><span>'+btEsc(s.days_requested)+' zile</span><span>'+btEsc(s.fixtures_seen)+' meciuri găsite</span><span>'+btEsc(s.fixtures_analyzed)+' analizate</span><span>'+btEsc(s.no_ticket_days)+' zile fără bilet</span><span>'+btEsc(s.truncated_days)+' zile limitate la 50 meciuri</span></div></div>';
  h+='<div class="panel"><div class="meta">Fără preț utilizabil • '+btEsc(s.unavailable_prices)+' · Istoric insuficient • '+btEsc(s.insufficient_history)+' · Erori de încărcare • '+btEsc((s.api_errors||[]).length)+'</div>';
+ const test=s.forecast_test;
+ if(test){
+  h+='<h3>Comparație pe aceleași zile</h3><p>Varianta de test combină modelul cu probabilitățile din cotele arhivate, fără marjă. A schimbat selecțiile în '+btEsc(test.changed)+' din '+btEsc(test.days)+' zile. Rezumatul de sus arată varianta inițială.</p>';
+  for(const [label,x] of [['V21',test.original],['Test V22',test.candidate]]){
+   h+='<div style="padding:10px 0"><b>'+label+'</b><br>'+btEsc(x.wins)+' din '+btEsc(x.tickets)+' bilete pe plus · '+btEsc(x.hits)+' din '+btEsc(x.legs)+' selecții pe plus · '+btEsc(x.profit)+' lei simulați · '+btEsc(x.unsettled)+' bilete neevaluate</div>';
+  }
+  if(test.paired_n)h+='<p>Scor Brier pe aceleași piețe, cu pondere egală pe meci și tip de piață. Mai mic înseamnă mai bine. V21 · '+btEsc(test.paired_old)+' / V22 · '+btEsc(test.paired_new)+'</p>';
+  h+='<p>Rezultatele istorice nu garantează profit. Cotele de închidere pot diferi de cele disponibile la ora analizei.</p>';
+ }
  const audit=s.selection_audit;
  if(s.archive_incomplete)h+='<p>Arhivă incompletă. Comparația este provizorie.</p>';
  if(audit&&audit.n){

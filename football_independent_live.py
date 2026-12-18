@@ -200,8 +200,11 @@ def _append(out, name, p, odd, bookp, source):
         return
     fair = (1 - refund) / win
     ev = win * odd + refund - 1
+    # Keep the model's push/half-win mass when converting a no-margin
+    # conditional price to probability of a strictly positive settlement.
+    reference = min(1., max(0., bookp*(1-refund) + positive-win))
     suspicious = abs(1 / fair - bookp) > .30
-    out.append(dict(market=name, probability=round(positive*100, 1),
+    out.append(dict(market=name, reference_positive=reference, probability=round(positive*100, 1),
                     ticket_probability=market_engine.display_probability(positive),
                     model_fraction=positive, quoted_price=odd,
                     raw_probability=round(positive*100, 1),
