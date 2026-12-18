@@ -55,17 +55,30 @@ def _history(engine, fd, f, limited=False):
     cached = _HISTORY.get(key)
     if cached and now - cached[0] < TTL:
         return cached[1]
-    out = []
-    for page in range(1, 14):
-        raw = fd._get(f'/leagues/{lid}/fixtures', {
-            'start_time': start, 'end_time': end, 'status': 'finished',
-            'per_page': 100 if limited else 50, 'page': page, 'lang': 'en'})
-        rows, pag = wf._rows_pag(raw)
-        out.extend(normalized(engine, x, lid) for x in rows if isinstance(x, dict))
-        if not pag.get('has_more'):
-            break
-    else:
+    # Keep the exact UTC window and require complete pagination. Fall back
+    # to the old page size on endpoints that reject the larger request.
+    def fetch_pages(size):
+        out = []
+        for page in range(1, 14):
+            raw = fd._get(f'/leagues/{lid}/fixtures', {
+                'start_time': start, 'end_time': end, 'status': 'finished',
+                'per_page': size, 'page': page, 'lang': 'en'})
+            rows, pag = wf._rows_pag(raw)
+            if size == 100 and not limited and 'has_more' not in pag:
+                return None
+            out.extend(normalized(engine, x, lid) for x in rows if isinstance(x, dict))
+            if not pag.get('has_more'):
+                return out
         raise ValueError('Istoric incomplet pentru această ligă')
+
+    try:
+        out = fetch_pages(100)
+    except fd.HTTPException as exc:
+        if limited or not str(exc.detail).startswith(('5DollarFootballAPI HTTP 400:', '5DollarFootballAPI HTTP 422:')):
+            raise
+        out = None
+    if out is None:
+        out = fetch_pages(50)
     for old, (stamp, _) in list(_HISTORY.items()):
         if now - stamp >= TTL:
             _HISTORY.pop(old, None)
@@ -235,3 +248,4 @@ def install(engine, fd):
         f = normalized(engine, f)
         return analyze(engine, f, _history(engine, fd, f), engine._odds_payload(f))
     engine.analyze_fixture = analyze_fixture
+

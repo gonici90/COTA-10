@@ -1,4 +1,4 @@
-"""Analiza Cota AI v19.3: odds-independent LIVE football model."""
+"""Analiza Cota AI v19.4: odds-independent LIVE football model."""
 from fastapi.responses import HTMLResponse
 import server_v18
 import market_engine, auto_data
@@ -10,7 +10,7 @@ import cup_schedule
 app.include_router(cup_schedule.router)
 import football_archive
 app.include_router(football_archive.router)
-app.version='19.3'
+app.version='19.4'
 
 def _drop(path):
     app.router.routes[:]=[r for r in app.router.routes if not (getattr(r,'path',None)==path and 'GET' in (getattr(r,'methods',None) or set()))]
@@ -18,12 +18,125 @@ for _p in ('/','/health'): _drop(_p)
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'19.3','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V19.3 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
+    return {'status':'ok','version':'19.4','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V19.4 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
 
 @app.get('/',response_class=HTMLResponse)
 def home():
     response=server_v18.home(); html=response.body.decode('utf-8')
-    html=html.replace('ENGINE v15.0','ENGINE v19.3').replace('engine v15.0','engine v19.3')
-    html=html.replace('API PRO v15 MULTIMARKET: motorul nu mai caută doar solist. Pentru fiecare meci compară 1/X/2 și Over/Under pe goal-line atunci când istoricul Pro conține cota Bet365 reală. Toate piețele concurează în același optimizer; maximum o selecție pe meci, fără cote inventate și fără look-ahead.','V19.3 · Fotbal. Analiza și simularea folosesc același model și rezultatele din zilele UTC anterioare. Simularea folosește filtrele implicite, ligile din arhivă și cotele de închidere sau deschidere disponibile. Cotele și meciurile pot diferi de cele din analiza live.')
+    html=html.replace('ENGINE v15.0','ENGINE v19.4').replace('engine v15.0','engine v19.4')
+    html=html.replace('API PRO v15 MULTIMARKET: motorul nu mai caută doar solist. Pentru fiecare meci compară 1/X/2 și Over/Under pe goal-line atunci când istoricul Pro conține cota Bet365 reală. Toate piețele concurează în același optimizer; maximum o selecție pe meci, fără cote inventate și fără look-ahead.','V19.4 · Fotbal. Analiza și simularea folosesc același model și rezultatele din zilele UTC anterioare. Simularea folosește filtrele implicite, ligile din arhivă și cotele de închidere sau deschidere disponibile. Cotele și meciurile pot diferi de cele din analiza live.')
     html=html.replace('<div id="out">',cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
-    return HTMLResponse(html)
+    html = html.replace('const r=await fetch(url);', 'const r=await runAnalysis(url);', 1)
+    return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))
+
+# Render runs one Uvicorn process. Keep a bounded, short-lived set of jobs
+# here so disconnects do not cancel the underlying synchronous analysis.
+import logging
+import secrets
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import wraps
+from fastapi import HTTPException
+from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
+from server_v4 import analyze
+
+_pool = ThreadPoolExecutor(max_workers=1)
+_lock = threading.Lock()
+_jobs = {}
+_headers = {'Cache-Control': 'no-store'}
+
+
+def _run(params):
+    start = time.monotonic()
+    try:
+        result = analyze(**params)
+        logging.getLogger('uvicorn.error').info(
+            'Analysis finished: days=%s attempted=%s seconds=%.1f',
+            params['period_days'], result.get('attempted'), time.monotonic()-start)
+        return JSONResponse(jsonable_encoder(result), headers=_headers)
+    except HTTPException as exc:
+        return JSONResponse({'detail': exc.detail}, status_code=exc.status_code, headers=_headers)
+    except Exception:
+        logging.getLogger('uvicorn.error').exception('Analysis failed')
+        return JSONResponse({'detail': 'Eroare internă la analiză.'}, status_code=500, headers=_headers)
+
+
+def _finish(job):
+    job['finished'] = time.monotonic()
+
+
+@app.post('/api/analysis/start')
+@wraps(analyze)
+def start_analysis(**params):
+    # Reuse FastAPI's validation and the exact defaults of /api/analyze.
+    with _lock:
+        now = time.monotonic()
+        for key, job in list(_jobs.items()):
+            if now - job.get('finished', now) > 600:
+                del _jobs[key]
+        active = 0
+        for key, job in _jobs.items():
+            if 'finished' not in job:
+                active += 1
+                if job['params'] == params:
+                    return {'id': key}
+        if active >= 3:
+            raise HTTPException(503, 'Sunt deja trei analize în lucru. Reîncearcă puțin mai târziu.')
+        if len(_jobs) >= 12:
+            del _jobs[next(k for k, j in _jobs.items() if 'finished' in j)]
+        key = secrets.token_hex(16)
+        job = _jobs[key] = {'params': params, 'future': _pool.submit(_run, params)}
+        job['future'].add_done_callback(lambda _: _finish(job))
+        return {'id': key}
+
+
+@app.get('/api/analysis/status/{key}')
+def analysis_status(key: str):
+    with _lock:
+        job = _jobs.get(key)
+    if not job:
+        raise HTTPException(404, 'Analiza a expirat sau serverul a repornit. Reia analiza.')
+    future = job['future']
+    if not future.done():
+        return JSONResponse({'running': future.running()}, status_code=202, headers=_headers)
+    return future.result()
+
+
+CLIENT = r"""<script>
+async function runAnalysis(url){
+  const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+  const started = Date.now();
+  function note(message){
+    const el = document.querySelector('#out .loading small');
+    if(el) el.textContent = message;
+  }
+  async function request(path,method){
+    for(let i=0;i<7;i++){
+      const controller = new AbortController();
+      const timer = setTimeout(()=>controller.abort(),30000);
+      try {
+        const r = await fetch(path,{method,signal:controller.signal,cache:'no-store'});
+        if(![502,503,504].includes(r.status) || r.headers.get('content-type')?.includes('application/json')){
+          const body = await r.json();
+          return {ok:r.ok,status:r.status,json:async()=>body};
+        }
+      } catch(e) {} finally { clearTimeout(timer); }
+      note('Se reface conexiunea cu serverul…');
+      await wait(Math.min(10000,1000*2**i));
+    }
+    throw Error('Conexiunea cu serverul s-a întrerupt. Reia analiza cu aceleași filtre.');
+  }
+  const start = await request(url.replace('/api/analyze?', '/api/analysis/start?'),'POST');
+  if(!start.ok) return start;
+  const {id} = await start.json();
+  while(true){
+    const r = await request('/api/analysis/status/'+id,'GET');
+    if(r.status !== 202) return r;
+    const {running} = await r.json();
+    note((running?'Analiza continuă pe server':'Analiza așteaptă la rând')+' · '+Math.floor((Date.now()-started)/1000)+' s');
+    await wait(2500);
+  }
+}
+</script>"""
