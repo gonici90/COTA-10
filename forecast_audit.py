@@ -5,6 +5,7 @@ from html import escape
 from itertools import groupby
 import logging
 import random
+import draw_report
 
 import adaptive_1x2 as model
 import backtest_pro_walkforward as wf
@@ -37,7 +38,7 @@ def replay(rows,today,game):
                 for fit in fits:
                     p = model.probabilities(*fit,h,a)[0]
                     top = max(range(3),key=p.__getitem__)
-                    scores.append((int(top==actual),sum((v-(j==actual))**2 for j,v in enumerate(p)),p[top],top))
+                    scores.append((int(top==actual),sum((v-(j==actual))**2 for j,v in enumerate(p)),p[top],top,p))
                 output.append((age,scores,actual))
         past.extend(game(r) for r in batch)
     return output
@@ -72,7 +73,7 @@ def summarize(rows):
     groups = defaultdict(list)
     outcomes = Counter()
     for _,s,y in rows:
-        hit,_,p,top = s[3]
+        hit,_,p,top,_ = s[3]
         groups[int(p*10)].append((hit,p))
         outcomes['actual'+str(y)] += 1
         outcomes['pred'+str(top)] += 1
@@ -108,7 +109,10 @@ def build(leagues,archives,today,game):
         summary = summarize(rows)
         dates = f'{today-timedelta(days=60*(i+1))} – {today-timedelta(days=60*i+1)}'
         log.info('Audit24 result %s %s',dates,summary)
+        summary["draws"] = draw_report.summarize(rows)
+        log.info("Draw24 %s %s",dates,summary["draws"])
         reports.append((dates,summary,tables[i]))
+    log.info("Draw24 combined %s",draw_report.summarize(samples[0]+samples[1]))
     latest = reports
 
 
@@ -139,6 +143,7 @@ def page():
         if s['ci']:
             a,b=s['ci']
             html+=f'<p>Diferența V24 minus V23, intervale orientative de 95% prin reeșantionarea zilelor de joc. Precizie între {a[0]} și {a[1]} puncte procentuale. Brier între {b[0]} și {b[1]}. Dacă intervalul include zero, diferența poate fi o fluctuație.</p>'
+        html+=draw_report.render(s["draws"])
         html+='<h3>Încrederea V24 în rezultatul ales</h3><table><tr><th>Interval</th><th>Meciuri</th><th>Estimat</th><th>Observat</th></tr>'
         for k,count,p,y in s['bins']:
             html+=f'<tr><td>{k}–{k+10}%</td><td>{count}</td><td>{p}%</td><td>{y}%</td></tr>'
