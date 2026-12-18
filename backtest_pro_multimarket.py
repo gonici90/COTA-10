@@ -1,5 +1,6 @@
 """Replay the default football pipeline with archived pre-match prices."""
 import time
+import logging
 from collections import defaultdict
 from datetime import timedelta
 
@@ -20,15 +21,23 @@ def archived_prices(f):
 def replay_day(day, fixtures, history, target):
     rows, results = [], {}
     missing = insufficient = 0
+    comparison = dict(n=0, baseline=0., current=0., adjusted=0)
     for f in fixtures:
         if None in wf._score(f):
             continue
         prices = archived_prices(f)
+        row = live.analyze(engine, f, history[wf._league_key(f)], prices)
+        diag = row['model_diagnostics']
+        if 'predicted_1x2' in diag:
+            h, a = wf._score(f)
+            actual = (h > a, h == a, h < a)
+            comparison['n'] += 1
+            comparison['adjusted'] += int(diag['league_weight'] > 0)
+            for key, field in [('baseline','baseline_1x2'),('current','predicted_1x2')]:
+                comparison[key] += sum((p-y)**2 for p,y in zip(diag[field], actual))
         if not prices:
             missing += 1
-            continue
-        row = live.analyze(engine, f, history[wf._league_key(f)], prices)
-        if row['best_market']:
+        elif row['best_market']:
             rows.append(row)
             results[row['fixture_id']] = f
         elif row['model_diagnostics'].get('reason'):
@@ -39,7 +48,7 @@ def replay_day(day, fixtures, history, target):
                              r['best_market']['probability']), reverse=True)
     combo, _ = engine.build_combo(rows, target)
     record = dict(date=day, requested_odds=target, fixtures=len(fixtures),
-                  analyzed=len(rows), unavailable_prices=missing,
+                  analyzed=len(rows), comparison=comparison, unavailable_prices=missing,
                   insufficient_history=insufficient, actual_odds=None, legs=0,
                   profit=0., status='NO_TICKET', leg_results=[])
     if not combo:
@@ -68,12 +77,14 @@ def replay_day(day, fixtures, history, target):
 class Accuracy:
     """Compare probability of a positive return with observed positive returns."""
     def __init__(self, daily):
+        self.values = []
         self.groups = {k: defaultdict(list) for k in ('bands', 'markets', 'leagues')}
         for row in daily:
             if row['status'] not in ('WIN', 'LOSE', 'PUSH'):
                 continue
             for leg in row['leg_results']:
                 p = leg['model_probability']
+                self.values.append((p, leg['return_factor'] > 1))
                 band = min(90, int(p // 10) * 10)
                 market = leg['selection'].split()[0]
                 for key, name in [('bands', f'{band}–{band+10}%'), ('markets', market),
@@ -85,13 +96,21 @@ class Accuracy:
             n = len(values)
             return dict(n=n, predicted=round(sum(p for p, _ in values)/n, 1),
                         observed=round(100*sum(w for _, w in values)/n, 1))
-        return {key: {k: stats(v) for k, v in sorted(group.items())}
-                for key, group in self.groups.items()}
+        result = {key: {k: stats(v) for k, v in sorted(group.items())}
+                  for key, group in self.groups.items()}
+        if self.values:
+            result['overall'] = stats(self.values)
+        return result
 
 
 def summary(days, target, daily, meta):
     s = reporting._summary(days, target, daily, meta, Accuracy(daily))
-    s.update(mode='V19', note='Simulare cu prețuri de deschidere sau închidere și filtre implicite.',
+    total = sum(d['comparison']['n'] for d in daily)
+    if total:
+        s['brier'] = dict(n=total,adjusted=sum(d['comparison']['adjusted'] for d in daily))
+        for key in ('baseline','current'):
+            s['brier'][key] = round(sum(d['comparison'][key] for d in daily)/total,5)
+    s.update(mode='V20', note='Simulare cu prețuri de deschidere sau închidere și filtre implicite.',
              unavailable_prices=sum(x['unavailable_prices'] for x in daily),
              insufficient_history=sum(x['insufficient_history'] for x in daily))
     return s
@@ -119,6 +138,10 @@ def run_job(job_id, days, target):
             partial = summary(days, target, daily, meta)
             with bt.JOBS_LOCK:
                 bt.JOBS[job_id].update(current_day=day, progress=i+1, partial=partial)
+        logging.getLogger('uvicorn.error').info(
+            'Backtest v20 days=%s target=%s tickets=%s wins=%s roi=%s brier=%s calibration=%s errors=%s',
+            days, target, partial['tickets'], partial['wins'], partial['roi'], partial.get('brier'),
+            partial['calibration'].get('overall'), len(partial['api_errors']))
         with bt.JOBS_LOCK:
             bt.JOBS[job_id].update(status='done', finished_at=time.time(), current_day=None,
                                    result=dict(summary=partial, daily=daily[::-1]))
@@ -130,3 +153,4 @@ def run_job(job_id, days, target):
 
 def install():
     bt._run = run_job
+

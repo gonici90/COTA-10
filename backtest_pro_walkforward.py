@@ -276,7 +276,9 @@ class State:
             if len(vr) >= 3:
                 vgf = _wavg([x[0] for x in vr]); vga = _wavg([x[1] for x in vr])
                 ogf = .65 * ogf + .35 * vgf; oga = .65 * oga + .35 * vga
-            pts = _wavg([x[3] for x in rows[-5:]], .86) or 1.0
+            pts = _wavg([x[3] for x in rows[-5:]], .86)
+            if pts is None:
+                pts = 1.0
             return ogf, oga, pts
 
         hgf, hga, hpts = stats(hh, "H"); agf, aga, apts = stats(ah, "A")

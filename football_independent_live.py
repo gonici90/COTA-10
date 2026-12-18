@@ -7,6 +7,7 @@ Bet365 prices are read only after prediction, to price markets / calculate EV / 
 import math, time
 import football_markets
 import history_store
+import league_model
 import market_engine
 from datetime import datetime, timezone
 
@@ -106,7 +107,7 @@ def eligible_history(engine, f, rows):
         if not wf._day(x) or wf._league_key(x) != wf._league_key(f):
             continue
         ts = engine._kickoff_ts(x)
-        if not start <= ts < end or None in wf._score(x) or not all(wf._teams(x)):
+        if not start <= ts < end or None in wf._score(x) or min(wf._score(x)) < 0 or not all(wf._teams(x)):
             continue
         fid = x.get('id') or x.get('fixture_id')
         if fid and str(fid) == str(f.get('id') or f.get('fixture_id')):
@@ -159,10 +160,16 @@ def _independent_model(engine, f, history):
     h,a=engine._teams(f); home=str(h.get('name') or ''); away=str(a.get('name') or '')
     adj,h2hn=_h2h_adjust(engine,hist,home,away)
     lh=max(.20,min(4.0,float(m['lh'])+adj)); la=max(.20,min(4.0,float(m['la'])-adj))
-    g=engine._grid(lh,la)
-    ph=sum(g[i][j] for i in range(len(g)) for j in range(len(g)) if i>j)
-    pd=sum(g[i][i] for i in range(len(g))); pa=max(.001,1-ph-pd); z=ph+pd+pa
-    return {'1':ph/z,'X':pd/z,'2':pa/z,'lh':lh,'la':la},{**diag,'h2h_matches':h2hn,'h2h_goal_adjustment':round(adj,3)}
+    def probs(x, y):
+        g = engine._grid(x, y)
+        return tuple(sum(mass for i,row in enumerate(g) for j,mass in enumerate(row)
+                         if (i>j)-(i<j)==outcome) for outcome in (1,0,-1))
+    baseline = probs(lh,la)
+    (lh,la), validation = league_model.forecast(hist,home,away,(lh,la))
+    predicted = probs(lh,la)
+    diag.update(validation, baseline_1x2=baseline, predicted_1x2=predicted,
+                h2h_matches=h2hn, h2h_goal_adjustment=round(adj,3))
+    return dict(zip(('1','X','2','lh','la'),(*predicted,lh,la))),diag
 
 
 def _settlement(outcomes, line, above):

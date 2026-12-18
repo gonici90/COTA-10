@@ -125,6 +125,13 @@ function renderBacktest(result){
  h+='<div class="bt-stat"><b>'+(s.tickets?btEsc(s.roi)+'%':'—')+'</b><span>ROI</span></div></div>';
  h+='<div class="panel"><div class="meta"><span>'+btEsc(s.days_requested)+' zile</span><span>'+btEsc(s.fixtures_seen)+' meciuri găsite</span><span>'+btEsc(s.fixtures_analyzed)+' analizate</span><span>'+btEsc(s.no_ticket_days)+' zile fără bilet</span><span>'+btEsc(s.truncated_days)+' zile limitate la 50 meciuri</span></div></div>';
  h+='<div class="panel"><div class="meta">Fără preț utilizabil • '+btEsc(s.unavailable_prices)+' · Istoric insuficient • '+btEsc(s.insufficient_history)+' · Erori de încărcare • '+btEsc((s.api_errors||[]).length)+'</div>';
+ if(s.brier){
+  const b=s.brier;
+  h+='<h3>Precizia prognozelor 1X2</h3><p>Scor Brier pe '+btEsc(b.n)+' meciuri cu istoric suficient, inclusiv cele din afara biletelor. Mai mic înseamnă mai bine.</p>';
+  h+='<div class="meta">Model de bază corectat · '+btEsc(b.baseline)+'<br>Model actual · '+btEsc(b.current)+'<br>Ajustare după adversari · '+btEsc(b.adjusted)+' meciuri</div>';
+ }
+ const all=(s.calibration||{}).overall;
+ if(all)h+='<h3>'+btEsc(all.n)+' selecții individuale</h3><div class="meta">Estimat '+btEsc(all.predicted)+'% · Observat '+btEsc(all.observed)+'%</div>';
  if(!s.tickets)h+='<p>Nu există bilete evaluate pentru acest interval.</p>';
  else h+='<h3>Estimări și rezultate</h3><p>Procentul selecțiilor cu profit, inclusiv câștigurile parțiale. Rambursările integrale sunt incluse în numărul total. Eșantioanele mici pot fi înșelătoare.</p>';
  for(const [key,title] of [['bands','Probabilități'],['markets','Piețe'],['leagues','Ligi']]){
@@ -161,3 +168,4 @@ def home():
     html = html.replace("\n<div id=\"out\"></div>", "\n" + BT_HTML + "\n<div id=\"out\"></div>", 1)
     html = html.replace("</script>", BT_JS + "\n</script>", 1)
     return HTMLResponse(html)
+
