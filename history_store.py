@@ -74,6 +74,7 @@ def save(key, rows):
     _query("""WITH expired AS (
                DELETE FROM cota10_history_v1
                WHERE fetched_at < now() - interval '24 hours' AND cache_key <> %s
+                 AND (NOT starts_with(cache_key, '["stats24",') OR fetched_at < now() - interval '400 days')
               )
               INSERT INTO cota10_history_v1(cache_key,payload) VALUES (%s,%s)
               ON CONFLICT (cache_key) DO UPDATE SET

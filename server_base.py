@@ -442,12 +442,13 @@ async function go(t,btn){
    h+='<div class="match-top"><div><div class="league">'+esc(m.league||'Competiție')+(m.kickoff?' • '+esc(fmtDate(m.kickoff)):'')+'</div><div class="match" style="margin-top:4px">'+esc(m.home)+' – '+esc(m.away)+'</div></div><div><span class="badge '+sc+'">'+esc(sc.toUpperCase())+'</span> <span class="badge '+rr[1]+'">'+rr[0]+'</span></div></div>';
    h+='<div class="best"><div><div class="label">'+(m.best_market?'Estimare principală':'Doar informativ')+'</div><div class="best-pick">'+esc(marketName(b.market))+' @'+esc(b.bookmaker_odds)+'</div></div><div class="best-prob">'+esc(pp)+'%</div></div>';
    h+='<div class="meta">';
-   if(m.home_xg!==undefined&&m.away_xg!==undefined)h+='<span>xG '+esc(m.home_xg)+' – '+esc(m.away_xg)+'</span>';
+   if(m.home_xg!==undefined&&m.away_xg!==undefined)h+='<span>Goluri estimate de model '+esc(m.home_xg)+' – '+esc(m.away_xg)+'</span>';
    if(b.bookmaker)h+='<span>'+esc(b.bookmaker)+'</span>';
    if(b.quote_count)h+='<span>'+esc(b.quote_count)+' surse</span>';
    if(m.model_diagnostics){
     const a=m.model_diagnostics;
-    if(a.adaptive_1x2)h+='<span>Model adaptiv 1X2 · '+a.adaptive_1x2.map((p,i)=>['Gazde','Egal','Oaspeți'][i]+' '+(100*p).toFixed(1)+'%').join(' · ')+' · antrenat pe '+esc(a.history_matches)+' meciuri din ligă</span>';
+    if(a.v24)h+='<span>V24 · '+a.v24.p.map((p,i)=>['Gazde','Egal','Oaspeți'][i]+' '+(100*p).toFixed(1)+'%').join(' · ')+' · '+esc(a.v24.n)+' meciuri, '+esc(a.v24.stats)+' cu statistici</span>';
+    if(a.adaptive_1x2)h+='<span>V23 adaptiv 1X2 · '+a.adaptive_1x2.map((p,i)=>['Gazde','Egal','Oaspeți'][i]+' '+(100*p).toFixed(1)+'%').join(' · ')+' · antrenat pe '+esc(a.history_matches)+' meciuri din ligă</span>';
     h+='<span>Ultimele meciuri • '+esc(a.home_sample)+' gazde / '+esc(a.away_sample)+' oaspeți</span>';
     h+='<span>Directe • '+esc(a.h2h_matches)+'</span><span>Acoperire '+esc(m.confidence)+'</span>';
     if(b.refunded_stake_pct>0)h+='<span>Rambursare medie estimată • '+esc(b.refunded_stake_pct)+'% din miză</span>';

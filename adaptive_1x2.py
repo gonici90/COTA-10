@@ -25,13 +25,15 @@ def train(games):
     for _, batch in groupby(games, key=lambda g:g[0]):
         gradient = [[0.]*3 for _ in range(3)]
         changes = defaultdict(float)
-        for _,h,a,x,y in batch:
+        for _,h,a,x,y,*extra in batch:
             p,features = probabilities(weights,ratings,h,a)
             for k,actual in enumerate((x>y,x==y,x<y)):
                 for j,v in enumerate(features):
                     gradient[k][j] += (actual-p[k])*v
             # Elo-like residual, with bounded influence of large scorelines.
             error = .7*((x>y)-(x<y)) + .3*tanh((x-y)/2) - (p[0]-p[2])
+            if extra and extra[0] is not None:
+                error += .30*(extra[0] - .7*((x>y)-(x<y)) - .3*tanh((x-y)/2))
             changes[h] += .104*error
             changes[a] -= .104*error
         # Freeze the entire UTC day's forecasts before incorporating labels.

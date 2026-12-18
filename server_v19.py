@@ -1,6 +1,7 @@
-"""Analiza Cota AI v23.0: odds-independent LIVE football model."""
+"""Analiza Cota AI v24.0: odds-independent LIVE football model."""
 from fastapi.responses import HTMLResponse
 import server_v18
+import stats24
 import market_engine, auto_data
 import football_independent_live
 
@@ -10,7 +11,7 @@ import cup_schedule
 app.include_router(cup_schedule.router)
 import football_archive
 app.include_router(football_archive.router)
-app.version='23.0'
+app.version='24.0'
 
 def _drop(path):
     app.router.routes[:]=[r for r in app.router.routes if not (getattr(r,'path',None)==path and 'GET' in (getattr(r,'methods',None) or set()))]
@@ -18,14 +19,20 @@ for _p in ('/','/health'): _drop(_p)
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'23.0','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V23.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
+    return {'status':'ok','version':'24.0','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V24.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
+
+@app.get('/api/forecast/comparison')
+def comparison24():
+    stats24.refresh()
+    return JSONResponse(stats24.report,headers=_headers)
+
 
 @app.get('/',response_class=HTMLResponse)
 def home():
     response=server_v18.home(); html=response.body.decode('utf-8')
-    html=html.replace('ENGINE v15.0','ENGINE v23.0').replace('engine v15.0','engine v23.0')
-    html=html.replace('API PRO v15 MULTIMARKET: motorul nu mai caută doar solist. Pentru fiecare meci compară 1/X/2 și Over/Under pe goal-line atunci când istoricul Pro conține cota Bet365 reală. Toate piețele concurează în același optimizer; maximum o selecție pe meci, fără cote inventate și fără look-ahead.','V23.0 · Fotbal. Analiza și simularea folosesc același model și rezultatele din zilele UTC anterioare. Simularea folosește filtrele implicite, ligile din arhivă și cotele de închidere sau deschidere disponibile. Cotele și meciurile pot diferi de cele din analiza live.')
-    html=html.replace('<div id="out">',cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
+    html=html.replace('ENGINE v15.0','ENGINE v24.0').replace('engine v15.0','engine v24.0')
+    html=html.replace('API PRO v15 MULTIMARKET: motorul nu mai caută doar solist. Pentru fiecare meci compară 1/X/2 și Over/Under pe goal-line atunci când istoricul Pro conține cota Bet365 reală. Toate piețele concurează în același optimizer; maximum o selecție pe meci, fără cote inventate și fără look-ahead.','V24.0 · Fotbal. Analiza și simularea folosesc același model și rezultatele din zilele UTC anterioare. Simularea folosește filtrele implicite, ligile din arhivă și cotele de închidere sau deschidere disponibile. Cotele și meciurile pot diferi de cele din analiza live.')
+    html=html.replace('<div id="out">','<section class="card" id="forecast24"><h3>Model adaptiv V24 · 1X2</h3><div id="metrics24">Se verifică arhiva…</div></section>'+cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
     html = html.replace('const r=await fetch(url);', 'const r=await runAnalysis(url);', 1)
     return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))
 
@@ -46,6 +53,7 @@ import history_store
 
 @app.on_event("startup")
 def start_history_store():
+    stats24.refresh()
     from backtest_pro_multimarket import audit_cached_archive
     threading.Thread(target=audit_cached_archive, daemon=True).start()
 
@@ -56,6 +64,7 @@ _headers = {'Cache-Control': 'no-store'}
 
 
 def _run(params):
+    stats24.refresh()
     start = time.monotonic()
     try:
         result = analyze(**params)
@@ -112,6 +121,32 @@ def analysis_status(key: str):
 
 
 CLIENT = r"""<script>
+async function metrics24(){
+ const el=document.getElementById('metrics24');
+ if(!el)return;
+ try{
+  const r=await fetch('/api/forecast/comparison',{cache:'no-store'});
+  if(!r.ok)throw Error();
+  const a=await r.json();
+  const lines=[];
+  if(a.day){
+   lines.push('Actualizare '+a.day+' UTC · '+a.done+'/'+a.leagues+' ligi · '+a.matches+' meciuri în arhivă');
+   lines.push('Meciuri cu xG de la furnizor · '+(a.coverage.xg||0)+' · cu șuturi pe poartă · '+(a.coverage.shots_on_target||0));
+   for(const [days,m] of [[20,a.short],[60,a.long]]){
+    if(!m.n)continue;
+    lines.push(days+' zile · '+m.n+' meciuri comune');
+    for(const k of ['v23','v24']){
+     lines.push(k.toUpperCase()+' · '+m[k].hits+' corecte ('+(100*m[k].hits/m.n).toFixed(1)+'%) · Brier '+m[k].brier);
+    }
+   }
+   lines.push('Evaluare pe meciuri individuale, separată de bilete. Un scor Brier mai mic indică probabilități mai precise.');
+  }else lines.push('Rezultatele comparației nu sunt încă disponibile.');
+  el.style.whiteSpace='pre-line';
+  el.textContent=lines.join('\n');
+  if(!a.day || a.done<a.leagues)setTimeout(metrics24,30000);
+ }catch(e){el.textContent='Comparație indisponibilă momentan.';}
+}
+metrics24();
 async function runAnalysis(url){
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
   const started = Date.now();

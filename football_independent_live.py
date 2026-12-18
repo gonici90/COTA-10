@@ -269,6 +269,8 @@ def individual_fixture(engine, fd, f):
 def install(engine, fd):
     def analyze_fixture(f):
         f = normalized(engine, f)
-        return analyze(engine, f, _history(engine, fd, f), engine._odds_payload(f))
+        import stats24
+        row = analyze(engine, f, _history(engine, fd, f), engine._odds_payload(f))
+        return stats24.attach(f,row)
     engine.analyze_fixture = analyze_fixture
 
