@@ -9,6 +9,7 @@ import adaptive_1x2
 import football_markets
 import history_store
 import league_model
+import match_evidence
 import market_engine
 from datetime import datetime, timezone
 
@@ -167,6 +168,8 @@ def _independent_model(engine, f, history):
                          if (i>j)-(i<j)==outcome) for outcome in (1,0,-1))
     baseline = probs(lh,la)
     (lh,la), validation = league_model.forecast(hist,home,away,(lh,la))
+    (lh,la),evidence=match_evidence.forecast(hist,home,away,(lh,la))
+    diag['evidence']=evidence
     predicted = probs(lh,la)
     diag["adaptive_1x2"] = adaptive_1x2.forecast(hist,*wf._teams(f))
     diag.update(validation, baseline_1x2=baseline, predicted_1x2=predicted,
@@ -273,4 +276,3 @@ def install(engine, fd):
         row = analyze(engine, f, _history(engine, fd, f), engine._odds_payload(f))
         return stats24.attach(f,row)
     engine.analyze_fixture = analyze_fixture
-

@@ -12,7 +12,7 @@ import cup_schedule
 app.include_router(cup_schedule.router)
 import football_archive
 app.include_router(football_archive.router)
-app.version='24.0'
+app.version='24.1'
 
 def _drop(path):
     app.router.routes[:]=[r for r in app.router.routes if not (getattr(r,'path',None)==path and 'GET' in (getattr(r,'methods',None) or set()))]
@@ -20,7 +20,7 @@ for _p in ('/','/health'): _drop(_p)
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'24.0','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V24.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
+    return {'status':'ok','version':'24.1','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V24.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
 
 @app.get("/v26",response_class=HTMLResponse)
 def trial_report():
@@ -61,6 +61,7 @@ def home():
     html = html.replace('const r=await fetch(url);', 'const r=await runAnalysis(url);', 1)
     html=html.replace('<div class="analyze-wrap">','<div class="analyze-wrap" style="flex-direction:column;align-items:stretch"><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets" style="width:auto" checked> Fotbal · minimum două piețe</label>',1)
     html=html.replace('<div id="out">','<div id="marketCoverage"></div><div id="out">',1)
+    html=html.replace('ENGINE v24.0','ENGINE v24.1')
     return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))
 
 # Render runs one Uvicorn process. Keep a bounded, short-lived set of jobs
@@ -159,6 +160,71 @@ def analysis_status(key: str):
 
 
 CLIENT = r"""<script>
+function matchEvidence(box,data){
+  if(!data.ranking?.length)return;
+  const panel=document.createElement('section');
+  panel.className='card';
+  function line(parent,tag,text){
+    const el=document.createElement(tag);
+    el.textContent=text;
+    parent.append(el);
+    return el;
+  }
+  line(panel,'h3','Analiza fiecărui meci');
+  line(panel,'p','V = victorie · E = egal · Î = înfrângere. Cel mai recent rezultat este în dreapta. Date din aceeași competiție.');
+  const ticket=data.suggested_combo?.matches||[];
+  const pick=r=>ticket.find(t=>t.home===r.home&&t.away===r.away&&t.kickoff===r.kickoff);
+  const rows=[...data.ranking].sort((a,b)=>Number(!!pick(b))-Number(!!pick(a)));
+  const fmt=v=>Number(v).toLocaleString('ro-RO',{maximumFractionDigits:3});
+  const signed=v=>(v>0?'+':'')+fmt(v);
+  for(const r of rows){
+    const d=r.model_diagnostics||{}, e=d.evidence;
+    if(!e)continue;
+    const card=document.createElement('details');
+    const chosen=pick(r);
+    line(card,'summary',(chosen?'Pe bilet · ':'')+r.home+' – '+r.away);
+    const p=t=>line(card,'p',t);
+    const form=s=>s.n?s.form+' · '+s.gf+' marcate, '+s.ga+' primite ('+s.n+' meciuri)':'istoric insuficient';
+    if(chosen)p(chosen.selection+' · '+fmt(chosen.ticket_probability)+'% estimat de model · cotă '+fmt(chosen.odds));
+    for(const [name,side,venue] of [[r.home,e.home,'Acasă'],[r.away,e.away,'În deplasare']]){
+      line(card,'strong',name);
+      p('Formă recentă · '+form(side.last));
+      p(venue+' · '+form(side.venue));
+    }
+    line(card,'strong','Întâlniri directe');
+    if(!e.meetings.length)p('Nicio întâlnire în istoricul disponibil pentru această ligă.');
+    for(const m of [...e.meetings].reverse())p(m.date+' · '+m.home+' '+m.score+' '+m.away);
+    line(card,'strong','Calculul golurilor');
+    p('Estimare inițială '+fmt(e.before)+' · corecție de formă '+signed(e.form_delta)+' · corecție H2H '+signed(e.direct_delta)+' · total final '+fmt(e.after)+'.');
+    p('Goluri estimate · '+r.home+' '+fmt(r.home_xg)+' / '+r.away+' '+fmt(r.away_xg));
+    p('Ajustarea H2H a diferenței dintre echipe · '+signed(d.h2h_goal_adjustment)+' pentru gazde, cu efect invers pentru oaspeți, înainte de ajustarea pe ligă.');
+    p('Teste cronologice în ligă · '+e.validation+' meciuri. O corecție suplimentară de zero indică lipsa datelor, lipsa unui avantaj în test sau efect nul. Cornerele și cartonașele au calcule separate.');
+    line(card,'strong','Miza în clasament');
+    const st=r.standings;
+    if(st){
+      p([r.home,r.away].map((name,i)=>{const x=i?st.away:st.home;return name+' · locul '+x.place+', '+x.pts+' puncte din '+x.played+' meciuri'}).join(' / '));
+      for(const [name,side] of [[r.home,st.home],[r.away,st.away]]){
+        p(name+' · '+(side.leader_gap?side.leader_gap+' puncte până la primul loc':'la egalitate de puncte cu liderul sau pe primul loc')+(side.overtake?'. Cu o victorie poate depăși la puncte '+side.overtake+' adversare, dacă restul rezultatelor rămân neschimbate.':'.'));
+      }
+      const behind=st.trailing==='home'?r.home:r.away;
+      p((!st.gap?'Echipele sunt la egalitate de puncte.':st.gap<3?behind+' poate depăși adversara la puncte cu o victorie.':st.gap===3?behind+' poate egala adversara la puncte cu o victorie.':'Diferență de '+st.gap+' puncte.')+' Clasament '+(st.season||'curent')+(st.source==='computed'?' calculat din rezultate, fără depunctări administrative.':'.'));
+    }else p('Clasament indisponibil sau echipe din grupe diferite.');
+    line(card,'strong','Accidentări și suspendări');
+    if(!r.squads)p('Fără date verificate pentru acest meci. Pot exista absențe.');
+    else{
+      p('Sursa este Fantasy Premier League. Situația curentă poate diferi de lotul din ziua meciului.');
+      r.squads.forEach((players,i)=>{
+        line(card,'strong',i?r.away:r.home);
+        if(!players.length)p('Nicio alertă în sursă.');
+        for(const x of players)p(x.name+' · '+({i:'accidentat',s:'suspendat',d:'incert'}[x.status])+' · '+x.news);
+      });
+    }
+    p('Clasamentul și informațiile despre lot sunt context pentru analiză. Nu modifică procentele estimate.');
+    panel.append(card);
+  }
+  box.append(panel);
+}
+
 function showMarkets(data){
   const box=document.getElementById('marketCoverage');
   if(!box)return;
@@ -197,6 +263,7 @@ function showMarkets(data){
   }
   panel.append(table,note);
   box.append(panel);
+  matchEvidence(box,data);
 }
 async function metrics24(){
  const el=document.getElementById('metrics24');
@@ -264,4 +331,3 @@ async function runAnalysis(url){
   }
 }
 </script>"""
-

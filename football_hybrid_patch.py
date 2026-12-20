@@ -1,6 +1,7 @@
 """Live football scan. Fetch detailed prices before any price or ticket filters."""
 from contextvars import ContextVar
 import time
+import match_evidence
 from fastapi import HTTPException
 import football_independent_live as live
 from datetime import datetime, timedelta
@@ -130,6 +131,13 @@ def install(engine, fd):
                                    error=type(exc).__name__))
             attempt += 1
 
+        if bulk:
+            # Load optional league context after all core data has been fetched.
+            by_id = {str(f.get('id') or f.get('fixture_id')):f for f in fixtures}
+            for row in rows:
+                f = by_id.get(str(row.get('fixture_id')))
+                if f and row.get('fixture_id'):
+                    match_evidence.enrich(row,f,engine,fd)
         # A match can kick off during the scan.
         valid = [r for r in rows if engine._kickoff_ts(r) > time.time()]
         started += len(rows)-len(valid)
@@ -177,4 +185,3 @@ def install(engine, fd):
 
     engine.analyze_period = analyze_period
     engine.analyze_day = lambda day, target=10, limit=12: analyze_period(day, target, 1, limit)
-
