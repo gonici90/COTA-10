@@ -118,6 +118,8 @@ def predict(rows,day,h,a):
 def attach(f,row):
     archive = archives.get(wf._league_key(f))
     if archive and archive['end']==datetime.now(timezone.utc).date().isoformat() and wf._day(f):
+        import goal_audit
+        goal_audit.annotate(row,wf._league_key(f),str(wf._day(f)))
         p = predict(archive['rows'],wf._day(f),*wf._teams(f))
         if p:
             row['model_diagnostics']['v24'] = p

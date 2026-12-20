@@ -61,3 +61,34 @@ def test_mixed_filter():
     for row in rows[1:8]:
         row['markets'].pop()
     assert analyze()['combo_diagnostics']['other_selections']==1
+
+
+def test_unrounded_selection():
+    def option(name,prob,score):
+        return dict(market=name,model_fraction=prob,ticket_probability=71.,
+                    bookmaker_odds=1.41,recommendation_score=score)
+    rows=[dict(home='a',away='b',model_diagnostics={},markets=[
+        option('Under 3.5',.70998,73),option('GG',.71002,72)])]
+    for fixtures in (tc._candidate_fixtures(rows,10),e._combo_candidates(rows,10)):
+        assert fixtures[0][0]['market']=='GG'
+        assert fixtures[0][0]['combo_prob']==.71002
+
+
+def test_mix_keeps_eligible_boundary():
+    def option(name,prob,price):
+        return dict(market=name,combo_prob=prob,bookmaker_odds=price)
+    goals=[option('Under 3.5',.7,1.5) for _ in range(3)]
+    base=(1.5**3,.7**3,goals,1.5)
+    fixtures=[[x] for x in goals]
+    fixtures[-1].extend([option('1',.69,1.4999),option('GG',.68,1.5)])
+    mixed=tc._search_mix(base,fixtures,1.5**3,3.38,1,1.7,3,3)
+    assert mixed[2][-1]['market']=='GG'
+
+
+def test_default_preferred_band():
+    def option(name,prob,price):
+        return dict(market=name,probability=prob,bookmaker_odds=price)
+    rows=[dict(home='a',away='b',model_diagnostics={},markets=[
+        option('Under 3.5',73,1.93999),option('GG',72,1.94)])]
+    combo,_=e.build_combo(rows,2)
+    assert combo['target_met'] and combo['matches'][0]['selection']=='GG'

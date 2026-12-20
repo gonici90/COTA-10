@@ -41,3 +41,14 @@ class GoalAuditTest(unittest.TestCase):
         self.assertEqual(len(scored),12)
         self.assertEqual(ga.stats(scored,2,2)['n'],12)
         self.assertIn('Sub 3,5',ga.render(scored,{'10':'Liga'},0,[],'2026-10-21',today,12))
+
+    def test_reference_bins(self):
+        day='2026-03-01'
+        sample=(day,'1',[.2,.4,.73,.5],None,[0,0,1,1])
+        bins=ga.reference_bins([sample]*3)
+        row=dict(comparisons=[dict(name='Under 3.5',pct=79),dict(name='Over 3.5',pct=27)])
+        with patch.object(ga,'CURRENT',(day,{'1'},bins)):
+            ga.annotate(row,'1','2026-02-28')
+            self.assertNotIn('reference_bin',row['comparisons'][0])
+            ga.annotate(row,'1',day)
+            self.assertEqual([x['reference_bin']['hits'] for x in row['comparisons']],[3,0])

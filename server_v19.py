@@ -179,6 +179,10 @@ function showReview(card,r,chosen,line,pct,fmt){
   const sources=[r.home+' acasă',r.away+' în deplasare','Întâlniri directe'];
   const size=xs=>xs.reduce((a,b)=>a+b,0);
   function explain(parent,m){
+    const b=m.reference_bin;
+    if(b){
+      add(parent,'p','Simulare pe 60 de zile, toate ligile monitorizate · pentru estimări de '+b.low+'–'+(b.low+10)+'% la aceeași piață, media a fost '+pct(b.mean)+'. S-au confirmat '+b.hits+' din '+b.n+' ('+pct(100*b.hits/b.n)+').'+(b.n<30?' Eșantion mic.':''));
+    }
     const groups=[m.home,m.away,m.direct];
     const describe=i=>groups.map((v,k)=>size(v)?sources[k]+' · '+v[i]+' din '+size(v):null).filter(Boolean).join(' / ');
     add(parent,'p','În favoare · '+(describe(0)||'date insuficiente'));

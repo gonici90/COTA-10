@@ -558,7 +558,7 @@ def _combo_candidates(rows, target):
             prob = _num(p.get("ticket_probability") or p.get("probability"))
             if odd is None or prob is None or p.get("suspicious"):
                 continue
-            prob /= 100.0
+            prob = p["model_fraction"] if strict and p.get("model_fraction") is not None else prob / 100.0
             if not ((MIN_LEG_PRICE if strict else 1.02) <= odd <= max_odd) or (not strict and prob < min_prob):
                 continue
             opts.append(
@@ -625,9 +625,8 @@ def build_combo(rows, target):
     if not fixtures:
         return None, diag
 
-    # Multiple-choice knapsack in log-odds space. One state per odds bucket is
-    # sufficient because leg count is not a constraint: at approximately the same
-    # accumulated odds, the path with the higher joint probability dominates.
+    # Do not let a nearly identical price outside a band erase a valid path.
+    minimum,preferred_min,preferred_max = target*fallback_lo,target*preferred_lo,target*preferred_hi
     scale = 500
     absolute_hi = target * fallback_hi
     states = {0: (1.0, 1.0, [], 1.0)}  # odd, joint, path, max_leg
@@ -643,7 +642,7 @@ def build_combo(rows, target):
                     continue
                 nj = joint * x["combo_prob"]
                 nmax = max(path_max_leg, x["bookmaker_odds"])
-                bucket = round(math.log(max(no, 1.0)) * scale)
+                bucket = (round(math.log(max(no, 1.0)) * scale), no >= minimum, preferred_min <= no <= preferred_max)
                 old = nxt.get(bucket)
                 if (
                     old is None

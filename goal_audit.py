@@ -203,6 +203,28 @@ def prospective(learner,histories):
     return len(stored[0]),confirmed
 
 
+def reference_bins(rows):
+    buckets=defaultdict(list)
+    for _,_,probs,_,actual in rows:
+        for i,p in enumerate(probs):
+            pair=('Under '+str(i+1.5),'Over '+str(i+1.5)) if i<3 else ('GG','NG')
+            for name,q,y in zip(pair,(p,1-p),(actual[i],1-actual[i])):
+                buckets[name,min(9,int(round(q*100,2)//10))].append((q,y))
+    return {key:dict(n=len(group),hits=sum(y for q,y in group),
+                     mean=round(100*sum(q for q,y in group)/len(group),1),low=10*key[1])
+            for key,group in buckets.items()}
+
+
+def annotate(row,lid,day):
+    ref=CURRENT
+    if not ref or not day or day<ref[0] or lid not in ref[1]:
+        return
+    for m in row.get('comparisons') or []:
+        bucket=ref[2].get((m['name'],min(9,int(m['pct']//10))))
+        if bucket:
+            m['reference_bin']=bucket
+
+
 def run(leagues,archives,today):
     global REPORT,STATUS,CURRENT
     if not LOCK.acquire(False):
@@ -220,7 +242,7 @@ def run(leagues,archives,today):
         learner,rows=evaluate(samples,cutoff)
         total,real=prospective(learner,history)
         REPORT=render(rows,names,total,real,cutoff,today,len(samples)-len(rows))
-        CURRENT=learner
+        CURRENT=(today.isoformat(),set(names),reference_bins(rows))
         LOG.info('Goals27 n=%s saved=%s confirmed=%s under35=%s vs %s',len(rows),total,len(real),stats(rows,2,2),stats(rows,2,3))
     except Exception:
         STATUS='Date insuficiente sau eroare la evaluare. Rezultatele nu sunt încă disponibile.'
@@ -236,7 +258,7 @@ def table(rows,markets=range(4),uncertainty=False):
     for i in markets:
         for j,label in ((2,'24.3'),(3,'27')):
             s=stats(rows,i,j)
-            out+=f"""<tr><td>{MARKETS[i]}</td><td>{label}</td><td>{s['hits']}/{s['n']}</td>
+            out+=f"""<tr><td>{MARKETS[i].replace('Sub ','Sub/peste ')}</td><td>{label}</td><td>{s['hits']}/{s['n']}</td>
             <td>{100*s['hits']/s['n']:.1f}%</td><td>{s['brier']:.5f}</td></tr>"""
         ci=interval(rows,i) if uncertainty else None
         if ci:
@@ -254,6 +276,9 @@ def render(rows,names,total,real,cutoff,today,warmup):
     <p>{len(rows)} meciuri evaluate · {warmup} pentru inițializare. Comparație pe aceleași meciuri.
     Modelul este actualizat după fiecare zi, exclusiv cu rezultate anterioare. V24.3 este reconstruit pe arhiva disponibilă, fără statisticile de cornere.</p>
     <p>La fiecare prag, precizia numără partea corectă dintre sub și peste (sau da și nu), la pragul de 50%. Brier măsoară eroarea probabilităților. Mai mic înseamnă mai bine. Intervalele orientative de 95% folosesc reeșantionare pe săptămâni, fără corecție pentru comparații multiple.</p>"""
+    if rows:
+        count=sum(r[4][2] for r in rows)
+        out+=f'<p>Reper pentru pragul de 3,5 · alegând mereu „sub”, ai fi avut {count} din {len(rows)} corecte ({count*100/len(rows):.1f}%). Reperul include toate meciurile, indiferent de cota disponibilă.</p>'
     out+=table(rows,uncertainty=True)
     out+='<h2>Sub 3,5 goluri · verificare directă</h2>'
     for j in (2,3):

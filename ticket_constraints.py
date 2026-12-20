@@ -81,7 +81,8 @@ def _candidate_fixtures(rows, target, leg_odds_min=0, leg_odds_max=0):
                 continue
             try:
                 odd = float(pick.get("bookmaker_odds") or 0)
-                prob = float(pick.get("ticket_probability") or pick.get("probability") or 0) / 100.0
+                prob = (pick["model_fraction"] if strict and pick.get("model_fraction") is not None
+                        else float(pick.get("ticket_probability") or pick.get("probability") or 0) / 100.0)
             except (TypeError, ValueError):
                 continue
             if pick.get("suspicious") or (not strict and prob < min_prob):
@@ -122,7 +123,7 @@ def _search_mix(best, fixtures, low, high, leg_min, leg_max, min_legs, max_legs)
     # all fixtures. Keeping one option per fixture prevents correlated doubles.
     baseline = {id(x) for x in best[2]}
     minimum = best[1] * .90
-    states = {(0,0,0): (1.,1.,[],1.)}
+    states = {(0,0,0,False): (1.,1.,[],1.)}
     for options in fixtures:
         candidates = [(x, int(other(x))) for x in options
                       if (id(x) in baseline or other(x))
@@ -130,7 +131,7 @@ def _search_mix(best, fixtures, low, high, leg_min, leg_max, min_legs, max_legs)
         if not candidates:
             continue
         nxt = states.copy()
-        for (_,n,k),(odd,joint,path,peak) in states.items():
+        for (_,n,k,_valid),(odd,joint,path,peak) in states.items():
             if n >= max_legs:
                 continue
             for pick, extra in candidates:
@@ -139,7 +140,7 @@ def _search_mix(best, fixtures, low, high, leg_min, leg_max, min_legs, max_legs)
                 prob = joint * pick['combo_prob']
                 if prob < minimum or product > high:
                     continue
-                key = (round(math.log(product)*60),n+1,min(want,k+extra))
+                key = (round(math.log(product)*60),n+1,min(want,k+extra),product>=low)
                 if key not in nxt or nxt[key][1] < prob:
                     nxt[key]=(product,prob,path+[pick],max(peak,price))
         states = nxt
@@ -278,7 +279,7 @@ def build_combo(
                 bucket = round(math.log(max(no, 1.0)) * scale)
                 # Preserve mixed paths and choices just above the requested minimum.
                 only = group if n == 0 or sole == group else None
-                key = (bucket, new_legs, min(cap,count+extra), only, no >= low)
+                key = (bucket, new_legs, min(cap,count+extra), only, (no >= low, preferred_low <= no <= preferred_high))
                 nmax = max(path_max_leg, odd)
                 old = nxt.get(key)
                 if (
@@ -424,4 +425,3 @@ def apply(
         "leg_odds_max": diag["requested_leg_odds_max"],
     }
     return result
-
