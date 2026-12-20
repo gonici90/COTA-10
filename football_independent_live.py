@@ -10,6 +10,7 @@ import football_markets
 import history_store
 import league_model
 import match_evidence
+import fixture_review as review
 import market_engine
 from datetime import datetime, timezone
 
@@ -54,7 +55,7 @@ def _history(engine, fd, f, limited=False):
         start, end = today - 84 * 86400, min(today, end)
         if start >= end:
             return []
-    key = (str(lid), start, end, limited)
+    key = ('stats-v1', str(lid), start, end, limited)
     now = time.monotonic()
     cached = _HISTORY.get(key)
     if cached and now - cached[0] < TTL:
@@ -69,12 +70,13 @@ def _history(engine, fd, f, limited=False):
             return rows
     # Keep the exact UTC window and require complete pagination. Fall back
     # to the old page size on endpoints that reject the larger request.
-    def fetch_pages(size):
+    def fetch_pages(size, detailed=True):
         out = []
         for page in range(1, 14):
             raw = fd._get(f'/leagues/{lid}/fixtures', {
                 'start_time': start, 'end_time': end, 'status': 'finished',
-                'per_page': size, 'page': page, 'lang': 'en'})
+                'per_page': size, 'page': page, 'lang': 'en',
+                **({'include':'stats'} if detailed else {})})
             rows, pag = wf._rows_pag(raw)
             if size == 100 and not limited and 'has_more' not in pag:
                 return None
@@ -83,14 +85,14 @@ def _history(engine, fd, f, limited=False):
                 return out
         raise ValueError('Istoric incomplet pentru această ligă')
 
-    try:
-        out = fetch_pages(100)
-    except fd.HTTPException as exc:
-        if limited or not str(exc.detail).startswith(('5DollarFootballAPI HTTP 400:', '5DollarFootballAPI HTTP 422:')):
-            raise
-        out = None
-    if out is None:
-        out = fetch_pages(50)
+    for size,details in ((100,True),(50,True),(50,False)):
+        try:
+            out=fetch_pages(size,details)
+            if out is not None:
+                break
+        except fd.HTTPException as exc:
+            if not details or not str(exc.detail).startswith(('5DollarFootballAPI HTTP 400:', '5DollarFootballAPI HTTP 422:')):
+                raise
     if not limited:
         history_store.save(key, out)
     for old, (stamp, _) in list(_HISTORY.items()):
@@ -170,11 +172,14 @@ def _independent_model(engine, f, history):
     (lh,la), validation = league_model.forecast(hist,home,away,(lh,la))
     (lh,la),evidence=match_evidence.forecast(hist,home,away,(lh,la))
     diag['evidence']=evidence
-    predicted = probs(lh,la)
+    context,similar=review.compare(hist,home,away,wf._day(f))
+    diag['review']=context
+    grid=review.blend(engine._grid(lh,la),similar,context['weight'])
+    predicted=review.rates(grid)[:3]
     diag["adaptive_1x2"] = adaptive_1x2.forecast(hist,*wf._teams(f))
     diag.update(validation, baseline_1x2=baseline, predicted_1x2=predicted,
                 h2h_matches=h2hn, h2h_goal_adjustment=round(adj,3))
-    return dict(zip(('1','X','2','lh','la'),(*predicted,lh,la))),diag
+    return dict(zip(('1','X','2','lh','la'),(*predicted,lh,la)),grid=grid),diag
 
 
 def _settlement(outcomes, line, above):
@@ -227,6 +232,8 @@ def analyze(engine, f, history, odds):
     league=f.get('league') or {}; league=league if isinstance(league,dict) else {'name':str(league)}
     base={'fixture_id':f.get('id') or f.get('fixture_id'),'kickoff':datetime.fromtimestamp(ts,timezone.utc).isoformat(),'league':league.get('name',''),'country':league.get('country',''),'home':h.get('name','?'),'away':a.get('name','?'),'confidence':'scazuta','markets':[],'best_market':None,'best_value':None,'odds_markets':list(odds) if isinstance(odds,dict) else [],'analysis_basis':'TEAM DATA ONLY: form + home/away + goals + Elo + H2H; bookmaker odds used only after prediction','model_diagnostics':diag}
     if not model: return base
+    hist=eligible_history(engine,f,history)
+    grid=model['grid']
     base["scenarios"]=match_evidence.scenarios(model)
     mx=engine._stage(odds.get('1x2') or odds.get('match_winner'))
     if mx:
@@ -237,24 +244,30 @@ def analyze(engine, f, history, odds):
     if gm:
         line=engine._num(gm.get('line')); over=engine._num(gm.get('over')); under=engine._num(gm.get('under')); bp=engine._devig_pair(over,under)
         if line is not None and bp:
-            lam=model['lh']+model['la']; _append(picks,f'Over {line:g}',_settlement(((k, engine._pois(k,lam)) for k in range(40)),line,True),over,bp[0],'Independent goals model + Bet365 price'); _append(picks,f'Under {line:g}',_settlement(((k, engine._pois(k,lam)) for k in range(40)),line,False),under,bp[1],'Independent goals model + Bet365 price')
+            lam=model['lh']+model['la']; _append(picks,f'Over {line:g}',_settlement(review.totals(grid),line,True),over,bp[0],'Independent goals model + Bet365 price'); _append(picks,f'Under {line:g}',_settlement(review.totals(grid),line,False),under,bp[1],'Independent goals model + Bet365 price')
     bm=engine._stage(odds.get('btts') or odds.get('both_teams_to_score'))
     if bm:
         yes,no=engine._num(bm.get('yes')),engine._num(bm.get('no')); bp=engine._devig_pair(yes,no)
         if bp:
-            py=(1-math.exp(-model['lh']))*(1-math.exp(-model['la'])); _append(picks,'GG',py,yes,bp[0],'Independent goals model + Bet365 price'); _append(picks,'NG',1-py,no,bp[1],'Independent goals model + Bet365 price')
+            py=review.rates(grid)[3]; _append(picks,'GG',py,yes,bp[0],'Independent goals model + Bet365 price'); _append(picks,'NG',1-py,no,bp[1],'Independent goals model + Bet365 price')
     am=engine._stage(odds.get('asian_handicap') or odds.get('asian'))
     if am:
         line=engine._num(am.get('line')); oh=engine._num(am.get('home')); oa=engine._num(am.get('away')); bp=engine._devig_pair(oh,oa)
         if line is not None and bp:
-            g=engine._grid(model['lh'],model['la'])
+            g=grid
             source = 'Independent team model + Bet365 price'
             _append(picks, f'AH Home {line:+g}', _handicap(g, line, home=True),
                     oh, bp[0], source)
             _append(picks, f'AH Away {-line:+g}', _handicap(g, -line, home=False),
                     oa, bp[1], source)
     base['stat_lines'] = football_markets.expand(
-        engine, f, eligible_history(engine,f,history), model, odds, picks, _append, _settlement)
+        engine, f, hist, model, odds, picks, _append, _settlement)
+    common=dict(zip(('1','X','2','GG','Over 1.5','Over 2.5','Over 3.5'),review.rates(grid)))
+    common['NG']=1-common['GG']
+    for k in (1,2,3):
+        common[f'Under {k}.5']=1-common[f'Over {k}.5']
+    common.update({p['market']:p['model_fraction'] for p in picks})
+    base['comparisons']=review.evidence(hist,*wf._teams(f),common)
     picks.sort(key=lambda x: (x['model_fraction'], x['recommendation_score']), reverse=True)
     usable=[x for x in picks if not x['suspicious']]
     base.update({'home_xg':round(model['lh'],2),'away_xg':round(model['la'],2),'confidence':'ridicată' if min(diag['home_sample'],diag['away_sample'])>=10 and min(diag['home_venue'],diag['away_venue'])>=3 else 'medie','markets':picks,'best_market':usable[0] if usable else None,'best_value':next((x for x in usable if x['value']),None)})

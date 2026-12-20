@@ -91,6 +91,9 @@ def expand(engine, f, history, model, odds, picks, append, settlement):
 
     lam = model['lh'] + model['la']
     goals = [(k,engine._pois(k,lam)) for k in range(60)]
+    if 'grid' in model:
+        from fixture_review import totals as goal_distribution
+        goals=goal_distribution(model['grid'])
     fixed = odds.get('goal_line_fixed') or odds.get('goalline_fixed')
     for quote in fixed if isinstance(fixed,list) else []:
         if isinstance(quote,dict):

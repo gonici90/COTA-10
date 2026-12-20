@@ -193,12 +193,14 @@ def scenarios(model):
     def binary(label,yes,no,p):
         return [label,[[yes,round(100*p,2)],[no,round(100*(1-p),2)]]]
     win,draw,loss=(model[k] for k in ('1','X','2'))
+    grid=model['grid']
+    both=sum(sum(r[1:]) for r in grid[1:])
     groups=[['Rezultat final',[[k,round(model[k]*100,2)] for k in ('1','X','2')]],
-            binary('Ambele marchează','Da','Nu',(1-math.exp(-h))*(1-math.exp(-a))),
-            binary('Gazdele marchează','Da','Nu',1-math.exp(-h)),
-            binary('Oaspeții marchează','Da','Nu',1-math.exp(-a))]
+            binary('Ambele marchează','Da','Nu',both),
+            binary('Gazdele marchează','Da','Nu',1-sum(grid[0])),
+            binary('Oaspeții marchează','Da','Nu',1-sum(r[0] for r in grid))]
     for n in (1,2,3):
-        under=sum(math.exp(-h-a)*(h+a)**k/math.factorial(k) for k in range(n+1))
+        under=sum(p for i,row in enumerate(grid) for j,p in enumerate(row) if i+j<=n)
         groups.append(binary(f'Goluri · {n},5','Sub','Peste',under))
     groups.append(['Șansă dublă · variante suprapuse',
                    [[k,round(v*100,2)] for k,v in [('1X',win+draw),('X2',draw+loss),('12',win+loss)]]])

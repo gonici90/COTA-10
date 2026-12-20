@@ -12,7 +12,7 @@ import cup_schedule
 app.include_router(cup_schedule.router)
 import football_archive
 app.include_router(football_archive.router)
-app.version='24.2'
+app.version='24.3'
 
 def _drop(path):
     app.router.routes[:]=[r for r in app.router.routes if not (getattr(r,'path',None)==path and 'GET' in (getattr(r,'methods',None) or set()))]
@@ -20,7 +20,7 @@ for _p in ('/','/health'): _drop(_p)
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'24.2','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V24.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
+    return {'status':'ok','version':'24.3','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V24.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
 
 @app.get("/v26",response_class=HTMLResponse)
 def trial_report():
@@ -61,7 +61,7 @@ def home():
     html = html.replace('const r=await fetch(url);', 'const r=await runAnalysis(url);', 1)
     html=html.replace('<div class="analyze-wrap">','<div class="analyze-wrap" style="flex-direction:column;align-items:stretch"><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets" style="width:auto" checked> Fotbal · minimum două piețe</label>',1)
     html=html.replace('<div id="out">','<div id="marketCoverage"></div><div id="out">',1)
-    html=html.replace('ENGINE v24.0','ENGINE v24.2').replace('engine v24.0','engine v24.2')
+    html=html.replace('ENGINE v24.0','ENGINE v24.3').replace('engine v24.0','engine v24.3')
     html=html.replace('<label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"', '<button type="button" class="analyze-main" style="margin-bottom:8px" onclick="onlyReports(this)">FOTBAL · ANALIZĂ FĂRĂ COTE</button><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"',1)
     return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))
 
@@ -161,6 +161,57 @@ def analysis_status(key: str):
 
 
 CLIENT = r"""<script>
+function showReview(card,r,chosen,line,pct,fmt){
+  const review=r.model_diagnostics.review;
+  if(!review)return;
+  const add=(parent,tag,text)=>line(parent,tag,text);
+  const title=name=>name==='1'?r.home+' câștigă':name==='2'?r.away+' câștigă':name==='X'?'Egal':name==='GG'?'Ambele marchează':name==='NG'?'Cel puțin o echipă nu marchează':name.replace('Corners','Cornere').replace('Cards','Cartonașe').replace('Over','Peste').replace('Under','Sub').replace('Home','gazde').replace('Away','oaspeți');
+  const text=(x)=>add(card,'p',x);
+  const entries=r.comparisons||[];
+  const featured=entries.find(x=>x.name===chosen?.selection)||entries.find(x=>['1','X','2'].includes(x.name));
+  const sources=[r.home+' acasă',r.away+' în deplasare','Întâlniri directe'];
+  const size=xs=>xs.reduce((a,b)=>a+b,0);
+  function explain(parent,m){
+    const groups=[m.home,m.away,m.direct];
+    const describe=i=>groups.map((v,k)=>size(v)?sources[k]+' · '+v[i]+' din '+size(v):null).filter(Boolean).join(' / ');
+    add(parent,'p','În favoare · '+(describe(0)||'date insuficiente'));
+    add(parent,'p','Împotrivă · '+(describe(1)||'date insuficiente'));
+    const signs=groups.slice(0,2).map(v=>Math.sign(v[0]-v[1]));
+    if(signs[0]*signs[1]<0)add(parent,'p','Seriile de acasă și din deplasare indică direcții opuse.');
+    if(groups.some(v=>v[2]))add(parent,'p','Rezultatele cu miză returnată integral nu sunt victorii sau înfrângeri.');
+  }
+  if(featured){
+    add(card,'strong',(chosen?'Selecția biletului':'Rezultatul 1X2 cu probabilitatea cea mai mare')+' · '+title(featured.name)+' · '+pct(featured.pct));
+    explain(card,featured);
+    if(featured.pct<50)text('Modelul estimează sub 50% pentru această variantă.');
+  }
+  const h=review.home,a=review.away;
+  text(r.home+' a marcat în '+h.scored+' din '+h.n+' meciuri și a primit gol în '+h.conceded+'. '+r.away+' a marcat în '+a.scored+' din '+a.n+' și a primit gol în '+a.conceded+'.');
+  const rest=(t,x)=>t+' · '+x.gap+' zile de la ultimul meci din ligă, '+x.busy+' partide în ultimele 14 zile';
+  text(rest(r.home,h)+' / '+rest(r.away,a)+'. Cupele și alte competiții nu sunt incluse.');
+  const fields={shots_on_target:'Șuturi pe poartă',shots_off_target:'Șuturi pe lângă poartă',dangerous_attacks:'Atacuri periculoase',possession:'Posesie (%)',xg:'xG din meciurile jucate',corners:'Cornere'};
+  for(const [club,side] of [[r.home,h],[r.away,a]]){
+    const info=add(card,'details','');
+    add(info,'summary',club+' · ultimele '+side.n+' partide');
+    add(info,'p','Medii pe meci · echipa / adversarii. Numărul din paranteză arată acoperirea.');
+    for(const [field,label] of Object.entries(fields)){
+      const v=side.stats[field];
+      add(info,'p',label+' · '+(v?fmt(v[0])+' / '+fmt(v[1])+' ('+v[2]+')':'date indisponibile'));
+    }
+    for(const [day,rival,x,y,venue] of side.results)add(info,'p',day+' · '+(venue==='H'?club+' '+x+'–'+y+' '+rival:rival+' '+y+'–'+x+' '+club));
+  }
+  const all=add(card,'details','');
+  add(all,'summary','Argumente pro și contra · '+entries.length+' variante');
+  add(all,'p','Procentele sunt estimări. Pentru fiecare scenariu vezi ultimele cinci meciuri pe terenul respectiv și până la șase întâlniri directe. Un meci poate apărea în mai multe serii. La handicap și totaluri asiatice, rezultatele parțiale sunt grupate după semn.');
+  for(const m of entries){
+    const entry=add(all,'details','');
+    add(entry,'summary',title(m.name)+' · '+pct(m.pct));
+    explain(entry,m);
+  }
+  const valid=review.validation;
+  text('Meciuri similare în ligă · '+review.n+' · pondere în estimare '+pct(100*review.weight)+'. '+(valid?'Test pe '+valid.n+' meciuri ulterioare. Eroare Brier medie, mai mică este mai bună · bază '+valid.baseline+' / combinație testată '+valid.candidate+'.':'Istoric insuficient pentru validare. Se păstrează modelul de bază.'));
+}
+
 function matchEvidence(box,data){
   const rows=data.reports||[];
   if(!rows.length){line(box,'p',data.plan_notice||'Nu sunt fișe disponibile pentru perioada aleasă.');return;}
@@ -173,6 +224,10 @@ function matchEvidence(box,data){
     return el;
   }
   line(panel,'h3','Analiza fiecărui meci');
+  const style=document.createElement('style');
+  style.textContent='.match-review details{padding:10px 0;border-top:1px solid #71809655;overflow-wrap:anywhere}.match-review details details{margin:8px 0;padding:9px 10px;background:#8399bf0d;border-radius:8px}.match-review summary{cursor:pointer;line-height:1.55}.match-review p{font-size:14px;line-height:1.55;margin:9px 0}.match-review strong{display:block;margin:14px 0 6px}';
+  panel.classList.add('match-review');
+  panel.append(style);
   line(panel,'p','V = victorie · E = egal · Î = înfrângere. Cel mai recent rezultat este în dreapta. Date din aceeași competiție.');
   const ticket=data.suggested_combo?.matches||[];
   const pick=r=>ticket.find(t=>t.home===r.home&&t.away===r.away&&t.kickoff===r.kickoff);
@@ -192,6 +247,7 @@ function matchEvidence(box,data){
     const chosen=pick(r);
     line(card,'summary',(chosen?'Pe bilet · ':'')+r.home+' – '+r.away);
     const p=t=>line(card,'p',t);
+    showReview(card,r,chosen,line,pct,fmt);
     const groups=r.scenarios||[];
     const ordered=values=>[...values].sort((a,b)=>b[1]-a[1]);
     const names={'1':r.home,'2':r.away,'X':'Egal'};
@@ -225,8 +281,8 @@ function matchEvidence(box,data){
     line(card,'strong','Întâlniri directe');
     if(!e.meetings.length)p('Nicio întâlnire în istoricul disponibil pentru această ligă.');
     for(const m of [...e.meetings].reverse())p(m.date+' · '+m.home+' '+m.score+' '+m.away);
-    line(card,'strong','Calculul golurilor');
-    p('Estimare inițială '+fmt(e.before)+' · corecție de formă '+signed(e.form_delta)+' · corecție H2H '+signed(e.direct_delta)+' · total final '+fmt(e.after)+'.');
+    line(card,'strong','Calculul golurilor înainte de comparația cu meciurile similare');
+    p('Estimare inițială '+fmt(e.before)+' · corecție de formă '+signed(e.form_delta)+' · corecție H2H '+signed(e.direct_delta)+' · total de bază '+fmt(e.after)+'.');
     p('Goluri estimate · '+r.home+' '+fmt(r.home_xg)+' / '+r.away+' '+fmt(r.away_xg));
     p('Ajustarea H2H a diferenței dintre echipe · '+signed(d.h2h_goal_adjustment)+' pentru gazde, cu efect invers pentru oaspeți, înainte de ajustarea pe ligă.');
     p('Teste cronologice în ligă · '+e.validation+' meciuri. O corecție suplimentară de zero indică lipsa datelor, lipsa unui avantaj în test sau efect nul. Cornerele și cartonașele au calcule separate.');
@@ -235,7 +291,7 @@ function matchEvidence(box,data){
     if(st){
       p([r.home,r.away].map((name,i)=>{const x=i?st.away:st.home;return name+' · locul '+x.place+', '+x.pts+' puncte din '+x.played+' meciuri'}).join(' / '));
       for(const [name,side] of [[r.home,st.home],[r.away,st.away]]){
-        p(name+' · '+(side.leader_gap?side.leader_gap+' puncte până la primul loc':'la egalitate de puncte cu liderul sau pe primul loc')+(side.overtake?'. Cu o victorie poate depăși la puncte '+side.overtake+' adversare, dacă restul rezultatelor rămân neschimbate.':'.'));
+        p(name+' · '+(side.leader_gap?side.leader_gap+(side.leader_gap===1?' punct':' puncte')+' până la primul loc':'la egalitate de puncte cu liderul sau pe primul loc')+(side.overtake?'. Cu o victorie poate depăși la puncte '+side.overtake+(side.overtake===1?' adversară':' adversare')+', dacă restul rezultatelor rămân neschimbate.':'.'));
       }
       const behind=st.trailing==='home'?r.home:r.away;
       p((!st.gap?'Echipele sunt la egalitate de puncte.':st.gap<3?behind+' poate depăși adversara la puncte cu o victorie.':st.gap===3?behind+' poate egala adversara la puncte cu o victorie.':'Diferență de '+st.gap+' puncte.')+' Clasament '+(st.season||'curent')+(st.source==='computed'?' calculat din rezultate, fără depunctări administrative.':'.'));

@@ -156,7 +156,7 @@ def install(engine, fd):
         rows.sort(key=lambda x: (x.get("best_market") or {}).get("recommendation_score", 0), reverse=True)
         combo, combo_diag = (None,{}) if report_only.get() else engine.build_combo(rows, target)
         keys=('home','away','league','kickoff','model_diagnostics','standings','squads',
-              'home_xg','away_xg','stat_lines','scenarios')
+              'home_xg','away_xg','stat_lines','scenarios','comparisons')
         reports=[{k:r[k] for k in keys if k in r} for r in rows+no_rows+skipped
                  if engine._kickoff_ts(r)>time.time()]
         reports.sort(key=lambda r:r['kickoff'])
