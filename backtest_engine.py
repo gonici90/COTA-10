@@ -136,7 +136,7 @@ def _corner_values(fixture):
         return None
 
 
-def _card_values(fixture):
+def _card_pair(fixture):
     c = fixture.get("cards") or {}
     if not isinstance(c, dict):
         return None
@@ -146,9 +146,14 @@ def _card_values(fixture):
         if not isinstance(home, dict) or not isinstance(away, dict):
             return None
         values = [int(side.get(k)) for side in (home,away) for k in ("yellow","red")]
-        return sum(values) if min(values) >= 0 else None
+        return (sum(values[:2]), sum(values[2:])) if min(values) >= 0 else None
     except (TypeError, ValueError):
         return None
+
+
+def _card_values(fixture):
+    pair = _card_pair(fixture)
+    return sum(pair) if pair else None
 
 
 def _market_data_available(name, fixture):
@@ -213,6 +218,20 @@ def _settle_selection(selection, odd, fixture):
         except ValueError:
             return None
         return _line_return(h + a, line, odd, over=name.startswith("Over "))
+
+    if name.startswith(("Corners AH ", "Cards AH ")):
+        parts = name.split()
+        try:
+            if parts[0] == "Cards":
+                h, a = _card_pair(fixture)
+            else:
+                c = fixture["corners"]
+                h, a = int(c["home"]), int(c["away"])
+            if parts[2] not in ("Home", "Away"):
+                return None
+            return _ah_return(h-a if parts[2] == "Home" else a-h, float(parts[3]), odd)
+        except (ValueError, KeyError, TypeError, IndexError):
+            return None
 
     if name.startswith("Corners "):
         total = _corner_values(fixture)
@@ -435,4 +454,3 @@ def status(job_id):
     with JOBS_LOCK:
         job = JOBS.get(job_id)
         return dict(job) if job else None
-

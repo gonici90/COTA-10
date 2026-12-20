@@ -59,6 +59,7 @@ def home():
                  f"Bilete cu profit · {audit['wins']} din {audit['tickets']}.</p>")
     html = html.replace('<div id="metrics24">',note+'<div id="metrics24">',1)
     html = html.replace('const r=await fetch(url);', 'const r=await runAnalysis(url);', 1)
+    html=html.replace('<div id="out">','<div id="marketCoverage"></div><div id="out">',1)
     return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))
 
 # Render runs one Uvicorn process. Keep a bounded, short-lived set of jobs
@@ -157,6 +158,34 @@ def analysis_status(key: str):
 
 
 CLIENT = r"""<script>
+function showMarkets(data){
+  const box=document.getElementById('marketCoverage');
+  if(!box)return;
+  box.replaceChildren();
+  if(!data?.market_coverage)return;
+  const panel=document.createElement('details');
+  const summary=document.createElement('summary');
+  summary.textContent='Piețe analizate · înainte și după filtre';
+  panel.append(summary);
+  const table=document.createElement('table');
+  table.style.cssText='width:100%;font-size:13px;text-align:right';
+  function row(values){
+    const tr=table.insertRow();
+    values.forEach((value,i)=>{
+      const cell=tr.insertCell();
+      cell.textContent=value;
+      if(!i)cell.style.textAlign='left';
+    });
+  }
+  row(['Piață','Calculate','Eligibile','Pe bilet']);
+  for(const [name,v] of Object.entries(data.market_coverage)){
+    row([name,v.before,v.eligible,v.selected]);
+  }
+  const note=document.createElement('p');
+  note.textContent='Număr de pronosticuri individuale. Filtrele de cotă și verificările modelului se aplică înainte de combinare. Schimbări pentru diversitate: '+(data.combo_diagnostics?.market_swaps||0);
+  panel.append(table,note);
+  box.append(panel);
+}
 async function metrics24(){
  const el=document.getElementById('metrics24');
  if(!el)return;
@@ -211,7 +240,10 @@ async function runAnalysis(url){
   const {id} = await start.json();
   while(true){
     const r = await request('/api/analysis/status/'+id,'GET');
-    if(r.status !== 202) return r;
+    if(r.status !== 202){
+      showMarkets(await r.json());
+      return r;
+    }
     const {running,done,total,detailed} = await r.json();
     note((total ? (done===total?'Se compară selecțiile':'Meciuri verificate '+done+'/'+total+' · cote detaliate '+detailed) : running?'Se încarcă programul':'Analiza așteaptă la rând')+' · '+Math.floor((Date.now()-started)/1000)+' s');
     await wait(2500);

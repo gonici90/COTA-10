@@ -1,0 +1,27 @@
+import market_engine as e, backtest_engine as bt, football_markets as fm, ticket_constraints as tc, football_independent_live as live
+def test_market_coverage(monkeypatch):
+    monkeypatch.setattr(fm.wf, "_teams", lambda f: f["teams"])
+    hs=[dict(teams=('a','b'), corners=dict(home=5+i%2,away=5), cards={'home':{'yellow':1+i%2,'red':0},'away':{'yellow':1,'red':0}}) for i in range(12)]
+    q={'current':dict(line=-.5,home=1.7,away=2.1)}
+    picks=[]
+    fm.expand(e,hs[0],hs,{'lh':1,'la':1},{'corner_asian':q,'card_asian':q},picks,live._append,live._settlement)
+    assert len(picks)==4,picks
+    for p in picks:
+        assert bt._settle_selection(p['market'],2,hs[1])==(2 if 'Home' in p['market'] else 0)
+    assert e._has_prices({'corner_asian':q})
+    assert bt._settle_selection('Cards AH Home -0.75',2,hs[1])==1.5
+    assert bt._settle_selection('Corners AH Away +0.75',2,hs[1])==.5
+    def pick(name,prob,odd):
+        return dict(market=name, probability=prob,bookmaker_odds=odd)
+    rows=[dict(home=str(i),away='b',model_diagnostics={},markets=[pick('Under 3.5',71,1.59),pick('Corners Over 8.5',70.8,1.59),pick('GG',90,1.71)]) for i in range(10)]
+    def build():
+        return tc.build_combo(rows,100,odds_min=100,odds_max=110,leg_odds_max=1.70)
+    combo,d=build()
+    assert d['market_swaps']==5 and 100<=combo['combined_odds']<=110
+    assert all(m['odds']<=1.7 for m in combo['matches'])
+    cov=fm.coverage(e,rows,combo,1,1.7)
+    assert cov['GG / NG']['eligible']==0 and cov['Cornere']['selected']==5
+    for row in rows:row['markets'][1]['probability']=40
+    assert build()[1]['market_swaps']==0
+    for row in rows:row['markets']=row['markets'][:1]
+    assert build()[1]['market_swaps']==0

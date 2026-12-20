@@ -147,6 +147,7 @@ def _has_prices(odds):
         "goal_line",
         "goals", "total_goals",
         "goalline",
+        "corner_asian", "card_asian", "cards_asian",
         "corner_line",
         "corner",
         "corners",

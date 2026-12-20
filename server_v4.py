@@ -120,6 +120,12 @@ def analyze(
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
+    if sport == 'football':
+        import football_markets
+        bounds = result.get('ticket_constraints') or {}
+        result['market_coverage'] = football_markets.coverage(
+            market_engine, result.get('ranking', []), result.get('suggested_combo'),
+            floor, leg_odds_max or bounds.get('leg_odds_max'))
     if strict:
         result["minimum_probability"] = market_engine.FOOTBALL_MIN * 100
         result["minimum_leg_odds"] = leg_odds_min or None
@@ -248,4 +254,3 @@ def home():
 
     html = html.replace("esc(x.period_days_selected)+' zile'", "esc(x.period_days_selected)+(x.period_days_selected===1?' zi':' zile')")
     return HTMLResponse(html)
-

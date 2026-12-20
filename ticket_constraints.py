@@ -106,8 +106,39 @@ def _candidate_fixtures(rows, target, leg_odds_min=0, leg_odds_max=0):
                 ),
                 reverse=True,
             )
-            fixtures.append(market_engine.unique_prices(opts) if strict else opts[:8])
+            fixtures.append(opts if strict else opts[:8])
     return fixtures
+
+
+def _balance(best, fixtures, low, high, leg_min, leg_max):
+    """Try same-event replacements only when a family has a strict majority."""
+    from collections import Counter
+    from football_markets import family
+    minimum = best[1] * .95
+    choices = {id(x): opts for opts in fixtures for x in opts}
+    while len(best[2]) >= 3:
+        path = best[2]
+        counts = Counter(family(x['market']) for x in path)
+        dominant, n = counts.most_common(1)[0]
+        if n <= (len(path)+1)//2:
+            break
+        alternatives = []
+        for i, current in enumerate(path):
+            if family(current['market']) != dominant:
+                continue
+            for pick in choices[id(current)]:
+                other = family(pick['market'])
+                if other == dominant or not leg_min <= pick['bookmaker_odds'] <= leg_max:
+                    continue
+                new = path[:i] + [pick] + path[i+1:]
+                odds = math.prod(x['bookmaker_odds'] for x in new)
+                joint = math.prod(x['combo_prob'] for x in new)
+                if low <= odds <= high and joint >= minimum:
+                    alternatives.append((odds, joint, new, max(x['bookmaker_odds'] for x in new)))
+        if not alternatives:
+            break
+        best = max(alternatives, key=lambda a: (a[1], -abs(a[0]-best[0])))
+    return best
 
 
 def build_combo(
@@ -177,10 +208,12 @@ def build_combo(
 
     # State key includes odds bucket and number of legs so leg-count constraints
     # cannot be erased by a shorter path in the same odds bucket.
+    strict_mode = market_engine.strict_rows(rows)
     scale = 120
     states = {(0, 0): (1.0, 1.0, [], 1.0)}
 
     for fixture_opts in fixtures:
+        fixture_opts = market_engine.unique_prices(fixture_opts) if strict_mode else fixture_opts
         nxt = dict(states)
         for cur_odd, joint, path, path_max_leg in list(states.values()):
             if len(path) >= max_legs:
@@ -236,6 +269,12 @@ def build_combo(
         ),
     )
 
+    if strict_mode and all('model_diagnostics' in row for row in rows):
+        original = best
+        best = _balance(best, fixtures, preferred_low if preferred else low,
+                        preferred_high if preferred else high, effective_leg_min, effective_leg_max)
+        diag['market_swaps'] = sum(a is not b for a,b in zip(original[2], best[2]))
+        diag['original_joint_pct'] = round(original[1]*100, 5)
     odd, joint, path, used_max_leg = best
     diag["max_leg_odds_used"] = round(used_max_leg, 2)
     diag["best_joint_probability"] = round(joint * 100, 3)
