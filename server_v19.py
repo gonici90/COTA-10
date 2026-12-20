@@ -22,6 +22,13 @@ for _p in ('/','/health'): _drop(_p)
 def health():
     return {'status':'ok','version':'24.3','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V24.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
 
+@app.get("/goluri",response_class=HTMLResponse)
+def goals_report():
+    import goal_audit
+    stats24.refresh()
+    return HTMLResponse(goal_audit.page(),headers=_headers)
+
+
 @app.get("/v26",response_class=HTMLResponse)
 def trial_report():
     import trial26
@@ -47,7 +54,7 @@ def home():
     response=server_v18.home(); html=response.body.decode('utf-8')
     html=html.replace('ENGINE v15.0','ENGINE v24.0').replace('engine v15.0','engine v24.0')
     html=html.replace('API PRO v15 MULTIMARKET: motorul nu mai caută doar solist. Pentru fiecare meci compară 1/X/2 și Over/Under pe goal-line atunci când istoricul Pro conține cota Bet365 reală. Toate piețele concurează în același optimizer; maximum o selecție pe meci, fără cote inventate și fără look-ahead.','V24.0 · Fotbal. Analiza și simularea folosesc același model și rezultatele din zilele UTC anterioare. Simularea folosește filtrele implicite, ligile din arhivă și cotele de închidere sau deschidere disponibile. Cotele și meciurile pot diferi de cele din analiza live.')
-    html=html.replace('<div id="out">','<section class="card" id="forecast24"><h3>Model adaptiv V24 · 1X2</h3><div id="metrics24">Se verifică arhiva…</div><p><a href="/v26" style="color:#8ce4b4">V26 · Evaluare XGBoost →</a></p><a href="/precizie" style="color:#8ce4b4">Test V25 și precizie pe ligi →</a></section>'+cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
+    html=html.replace('<div id="out">','<section class="card" id="forecast24"><h3>Model adaptiv V24 · 1X2</h3><div id="metrics24">Se verifică arhiva…</div><p><a href="/goluri" style="color:#8ce4b4">Goluri · V24.3 vs V27 →</a></p><p><a href="/v26" style="color:#8ce4b4">V26 · Evaluare XGBoost →</a></p><a href="/precizie" style="color:#8ce4b4">Test V25 și precizie pe ligi →</a></section>'+cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
     from backtest_pro_multimarket import latest_review as audit
     note = '<p>V24 estimează rezultatul final (1, X sau 2). Un motor separat alege selecțiile biletelor.</p>'
     if audit and audit['groups'].get('total'):

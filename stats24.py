@@ -204,6 +204,8 @@ def run():
                 trial26.run(leagues,archives,today,game)
             except Exception:
                 log.exception('Trial26 unavailable')
+            import goal_audit
+            threading.Thread(target=goal_audit.run,args=(leagues,dict(archives),today),daemon=True).start()
             next_run = datetime.combine(today+timedelta(days=1),datetime.min.time(),timezone.utc).timestamp()
     except Exception as e:
         log.warning('Stats24 unavailable %s',type(e).__name__)
