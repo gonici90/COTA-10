@@ -59,6 +59,7 @@ def home():
                  f"Bilete cu profit · {audit['wins']} din {audit['tickets']}.</p>")
     html = html.replace('<div id="metrics24">',note+'<div id="metrics24">',1)
     html = html.replace('const r=await fetch(url);', 'const r=await runAnalysis(url);', 1)
+    html=html.replace('<div class="analyze-wrap">','<div class="analyze-wrap" style="flex-direction:column;align-items:stretch"><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets" style="width:auto" checked> Fotbal · minimum două piețe</label>',1)
     html=html.replace('<div id="out">','<div id="marketCoverage"></div><div id="out">',1)
     return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))
 
@@ -182,7 +183,18 @@ function showMarkets(data){
     row([name,v.before,v.eligible,v.selected]);
   }
   const note=document.createElement('p');
-  note.textContent='Număr de pronosticuri individuale. Filtrele de cotă și verificările modelului se aplică înainte de combinare. Pentru diversitate, estimarea combinată poate scădea cu cel mult 10% relativ la varianta inițială. Selecții noi: '+(data.combo_diagnostics?.market_swaps||0);
+  const d=data.combo_diagnostics||{};
+  if(d.mixed_markets){
+    const status=document.createElement('p');
+    status.textContent=d.mix_total ?
+      'Piețe mixte · '+d.other_selections+' din '+d.mix_total+' selecții în afara totalului de goluri. Estimarea modelului pentru biletul mixt poate fi mai mică.' :
+      'Nu am găsit o combinație cu minimum două piețe în limitele alese.';
+    box.append(status);
+    panel.open=!d.mix_total;
+    note.textContent='Se caută cel puțin o treime din selecții în afara totalului de goluri. Dacă nu se atinge această proporție, se păstrează minimum două piețe distincte.';
+  }else{
+    note.textContent='Număr de pronosticuri individuale înainte și după filtre.';
+  }
   panel.append(table,note);
   box.append(panel);
 }
@@ -213,6 +225,8 @@ async function metrics24(){
 }
 metrics24();
 async function runAnalysis(url){
+  if(document.getElementById('mixMarkets')?.checked)url+='&mixed_markets=true';
+  document.getElementById('marketCoverage')?.replaceChildren();
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
   const started = Date.now();
   function note(message){
@@ -250,3 +264,4 @@ async function runAnalysis(url){
   }
 }
 </script>"""
+

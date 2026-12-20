@@ -189,6 +189,7 @@ def build_combo(
     max_legs=0,
     leg_odds_min=0,
     leg_odds_max=0,
+    mixed_markets=False,
 ):
     """Build the safest ticket inside explicit total and per-selection limits."""
     target = max(1.01, float(target))
@@ -241,6 +242,7 @@ def build_combo(
         "max_leg_odds_used": None,
         "best_joint_probability": None,
         "constraint_mode": True,
+        "mixed_markets": mixed_markets,
     }
     if not fixtures:
         return None, diag
@@ -248,19 +250,24 @@ def build_combo(
     # State key includes odds bucket and number of legs so leg-count constraints
     # cannot be erased by a shorter path in the same odds bucket.
     strict_mode = market_engine.strict_rows(rows)
-    scale = 120
-    states = {(0, 0): (1.0, 1.0, [], 1.0)}
-
+    from football_markets import family
+    scale = 60 if mixed_markets else 120
+    cap = (max_legs + 2) // 3
+    states = {(0,0,0,None,False): (1.0,1.0,[],1.0)}
     for fixture_opts in fixtures:
-        fixture_opts = market_engine.unique_prices(fixture_opts) if strict_mode else fixture_opts
-        nxt = dict(states)
-        for cur_odd, joint, path, path_max_leg in list(states.values()):
-            if len(path) >= max_legs:
+        if strict_mode and not mixed_markets:
+            fixture_opts = market_engine.unique_prices(fixture_opts)
+        choices = []
+        for x in fixture_opts:
+            odd = float(x.get("bookmaker_odds") or 0)
+            if effective_leg_min <= odd <= effective_leg_max:
+                group = family(x['market']) if mixed_markets else None
+                choices.append((x, odd, group, int(mixed_markets and group != 'Total goluri')))
+        nxt = states.copy()
+        for (_,n,count,sole,_),(cur_odd,joint,path,path_max_leg) in states.items():
+            if n >= max_legs:
                 continue
-            for x in fixture_opts:
-                odd = float(x.get("bookmaker_odds") or 0)
-                if odd < effective_leg_min or odd > effective_leg_max:
-                    continue
+            for x,odd,group,extra in choices:
                 no = cur_odd * odd
                 if no > high:
                     continue
@@ -269,7 +276,9 @@ def build_combo(
                     continue
                 new_legs = len(path) + 1
                 bucket = round(math.log(max(no, 1.0)) * scale)
-                key = (bucket, new_legs)
+                # Preserve mixed paths and choices just above the requested minimum.
+                only = group if n == 0 or sole == group else None
+                key = (bucket, new_legs, min(cap,count+extra), only, no >= low)
                 nmax = max(path_max_leg, odd)
                 old = nxt.get(key)
                 if (
@@ -308,7 +317,24 @@ def build_combo(
         ),
     )
 
-    if strict_mode and all('model_diagnostics' in row for row in rows):
+    if mixed_markets:
+        def diversity(v):
+            kinds = [family(x['market']) for x in v[2]]
+            return len(set(kinds)), sum(k != 'Total goluri' for k in kinds)
+        alternatives = [v for v in valid if diversity(v)[0] >= 2]
+        diag['original_joint_pct'] = round(best[1]*100, 5)
+        if not alternatives:
+            diag['mix_unavailable'] = True
+            return None, diag
+        # Prefer at least one third outside total goals. If supply is limited,
+        # retain the highest achievable share among mixed solutions found.
+        def rank(v):
+            n = len(v[2])
+            return (min(1.,3*diversity(v)[1]/n), v[1], -abs(v[0]-ideal))
+        best = max(alternatives, key=rank)
+        diag['other_selections'] = diversity(best)[1]
+        diag['mix_total'] = len(best[2])
+    elif strict_mode and all('model_diagnostics' in row for row in rows):
         original = best
         mixed = _search_mix(original, fixtures, preferred_low if preferred else low,
                             preferred_high if preferred else high, effective_leg_min,
@@ -364,8 +390,9 @@ def apply(
     max_legs=0,
     leg_odds_min=0,
     leg_odds_max=0,
+    mixed_markets=False,
 ):
-    if not has_custom_constraints(
+    if not mixed_markets and not has_custom_constraints(
         odds_min,
         odds_max,
         min_legs,
@@ -384,6 +411,7 @@ def apply(
         max_legs=max_legs,
         leg_odds_min=leg_odds_min,
         leg_odds_max=leg_odds_max,
+        mixed_markets=mixed_markets,
     )
     result["suggested_combo"] = combo
     result["combo_diagnostics"] = diag
@@ -396,3 +424,4 @@ def apply(
         "leg_odds_max": diag["requested_leg_odds_max"],
     }
     return result
+

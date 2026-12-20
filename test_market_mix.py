@@ -38,3 +38,26 @@ def test_cross_fixture_mix():
     assert len(mixed[2]) == 4 and mixed[2][-1]['market']=='GG'
     fixtures[-1][0]["bookmaker_odds"] = 1.71
     assert tc._search_mix(base, fixtures, 6, 7, 1, 1.7, 4, 4) == base
+
+
+def test_mixed_filter():
+    def market(name, price, prediction):
+        return dict(market=name, probability=prediction, bookmaker_odds=price)
+    rows = [dict(home=str(i), away='b', model_diagnostics={},
+                 markets=[market('Under 3.5',1.42,82),market('Over 1.5',1.33,86),
+                          market('Corners Over 8.5',1.51,90)]) for i in range(19)]
+    def analyze():
+        return tc.apply(dict(ranking=rows), 150, odds_min=150, leg_odds_min=1.2,
+                        leg_odds_max=1.5, mixed_markets=True)
+    assert analyze()['suggested_combo'] is None
+    for row in rows[:8]:
+        row['markets'].append(market('1',1.42,62))
+    result=analyze()
+    ticket=result['suggested_combo']
+    assert 150 <= ticket['combined_odds'] <= 500
+    assert all(1.2 <= m['odds'] <= 1.5 for m in ticket['matches'])
+    assert result['combo_diagnostics']['other_selections']*3 >= len(ticket['matches'])
+    assert len({m['home'] for m in ticket['matches']}) == len(ticket['matches'])
+    for row in rows[1:8]:
+        row['markets'].pop()
+    assert analyze()['combo_diagnostics']['other_selections']==1

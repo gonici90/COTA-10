@@ -75,6 +75,7 @@ def analyze(
     max_legs: int = Query(0, ge=0, le=30),
     leg_odds_min: float = Query(0.0, ge=0.0, le=100.0),
     leg_odds_max: float = Query(0.0, ge=0.0, le=100.0),
+    mixed_markets: bool = False,
 ):
     sport = sport.lower().strip()
     strict = sport in ("football", "mix")
@@ -116,6 +117,7 @@ def analyze(
             max_legs=max_legs,
             leg_odds_min=leg_odds_min,
             leg_odds_max=leg_odds_max,
+            mixed_markets=mixed_markets and sport == "football",
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -254,3 +256,5 @@ def home():
 
     html = html.replace("esc(x.period_days_selected)+' zile'", "esc(x.period_days_selected)+(x.period_days_selected===1?' zi':' zile')")
     return HTMLResponse(html)
+
+
