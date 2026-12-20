@@ -55,3 +55,31 @@ class EvidenceTest(unittest.TestCase):
         model,d=live._independent_model(engine,fixture(91,'A','B'),rows)
         self.assertGreaterEqual(d['evidence']['validation'],40)
         self.assertTrue(model['lh']>0)
+
+    def test_analysis_without_prices(self):
+        import football_hybrid_patch as hybrid
+        import auto_data
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        target=fixture(13,'A','B')
+        history=[fixture(i,'A','B',1,2) for i in range(10)]
+        backend=SimpleNamespace(_teams=engine._teams,_grid=engine._grid,_pois=engine._pois,
+            _kickoff_ts=engine._kickoff_ts, _day_fixtures=lambda d:[target],_stage=engine._stage,
+            build_combo=Mock(side_effect=AssertionError))
+        feed=SimpleNamespace(plan=lambda:{'bulk':True,'plan':'pro'},BUDGET=auto_data.BUDGET,
+                             _get=Mock(side_effect=AssertionError))
+        hybrid.install(backend,feed)
+        token=hybrid.report_only.set(True)
+        try:
+            with patch.object(hybrid.time,'time',return_value=1),patch.object(live,'_history',return_value=history),patch.object(me,'enrich'):
+                report=backend.analyze_period(target['date'])
+            self.assertEqual(report['analysis_errors'],[])
+            self.assertIsNone(report['suggested_combo'])
+            self.assertEqual(report['hybrid']['deep_odds_requested'],0)
+            self.assertEqual(len(report['reports'][0]['scenarios']),8)
+            for title,items in report['reports'][0]['scenarios'][:-1]:
+                self.assertAlmostEqual(sum(x[1] for x in items),100,delta=.02)
+            feed._get.assert_not_called()
+            backend.build_combo.assert_not_called()
+        finally:
+            hybrid.report_only.reset(token)

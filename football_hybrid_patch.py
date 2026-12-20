@@ -7,6 +7,7 @@ import football_independent_live as live
 from datetime import datetime, timedelta
 
 
+report_only = ContextVar("report_only", default=False)
 progress = ContextVar("analysis_progress", default=None)
 
 
@@ -76,7 +77,7 @@ def install(engine, fd):
             fs = sorted((f for f in fs if engine._kickoff_ts(f) > time.time()), key=engine._kickoff_ts)
             if not fs and not notice:
                 notice = "Niciun meci viitor în ligile disponibile pentru perioada aleasă."
-        rows, no_rows, errors = [], [], []
+        rows, no_rows, errors, skipped = [], [], [], []
         requested = enriched = insufficient = started = attempt = 0
         missing = []
         tracker = progress.get()
@@ -89,7 +90,11 @@ def install(engine, fd):
                 attempt += 1
                 continue
             try:
-                if bulk:
+                if report_only.get():
+                    normalized = live.normalized(engine, f)
+                    hist = live._history(engine,fd,normalized,limited=not bulk)
+                    row = live.analyze(engine,normalized,hist,{})
+                elif bulk:
                     requested += 1
                     try:
                         odds = _full_odds(f)
@@ -112,10 +117,12 @@ def install(engine, fd):
                     row = engine.analyze_fixture(dict(f,odds=prices,_pro_bulk_odds=True))
                 else:
                     row = live.individual_fixture(engine,fd,f)
-                if row.get('best_market'):
+                if row.get('best_market') or (report_only.get() and row.get('scenarios')):
                     rows.append(row)
                 elif row.get('model_diagnostics',{}).get('reason'):
                     insufficient += 1
+                    skipped.append(dict(home=row['home'],away=row['away'],kickoff=row['kickoff'],
+                                        model_diagnostics=row['model_diagnostics']))
                 else:
                     no_rows.append(row)
             except fd.ScanLimit:
@@ -134,7 +141,9 @@ def install(engine, fd):
         if bulk:
             # Load optional league context after all core data has been fetched.
             by_id = {str(f.get('id') or f.get('fixture_id')):f for f in fixtures}
-            for row in rows:
+            for row in rows+no_rows:
+                if tracker is not None:
+                    tracker.update(context=True, done=attempt)
                 f = by_id.get(str(row.get('fixture_id')))
                 if f and row.get('fixture_id'):
                     match_evidence.enrich(row,f,engine,fd)
@@ -145,7 +154,12 @@ def install(engine, fd):
         if tracker is not None:
             tracker.update(done=attempt, total=len(fixtures), detailed=enriched)
         rows.sort(key=lambda x: (x.get("best_market") or {}).get("recommendation_score", 0), reverse=True)
-        combo, combo_diag = engine.build_combo(rows, target)
+        combo, combo_diag = (None,{}) if report_only.get() else engine.build_combo(rows, target)
+        keys=('home','away','league','kickoff','model_diagnostics','standings','squads',
+              'home_xg','away_xg','stat_lines','scenarios')
+        reports=[{k:r[k] for k in keys if k in r} for r in rows+no_rows+skipped
+                 if engine._kickoff_ts(r)>time.time()]
+        reports.sort(key=lambda r:r['kickoff'])
 
         return {
             "date": day,
@@ -171,7 +185,8 @@ def install(engine, fd):
                 for x in no_rows[:20]
             ],
             "analysis_errors": errors,
-            "ranking": rows,
+            "reports": reports,
+            "ranking": [] if report_only.get() else rows,
             "suggested_combo": combo,
             "combo_diagnostics": combo_diag,
             "hybrid": {

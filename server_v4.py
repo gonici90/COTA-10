@@ -76,8 +76,18 @@ def analyze(
     leg_odds_min: float = Query(0.0, ge=0.0, le=100.0),
     leg_odds_max: float = Query(0.0, ge=0.0, le=100.0),
     mixed_markets: bool = False,
+    analysis_only: bool = False,
 ):
     sport = sport.lower().strip()
+    if analysis_only and sport=='football':
+        import football_hybrid_patch
+        token = football_hybrid_patch.report_only.set(True)
+        try:
+            result = market_engine.analyze_period(day, 10, period_days, 200)
+            result.update(analysis_only=True,sport=sport)
+            return result
+        finally:
+            football_hybrid_patch.report_only.reset(token)
     strict = sport in ("football", "mix")
     floor = max(market_engine.MIN_LEG_PRICE, leg_odds_min)
     if strict and leg_odds_max and leg_odds_max < floor:
@@ -256,5 +266,3 @@ def home():
 
     html = html.replace("esc(x.period_days_selected)+' zile'", "esc(x.period_days_selected)+(x.period_days_selected===1?' zi':' zile')")
     return HTMLResponse(html)
-
-

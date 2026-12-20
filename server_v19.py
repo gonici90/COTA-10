@@ -12,7 +12,7 @@ import cup_schedule
 app.include_router(cup_schedule.router)
 import football_archive
 app.include_router(football_archive.router)
-app.version='24.1'
+app.version='24.2'
 
 def _drop(path):
     app.router.routes[:]=[r for r in app.router.routes if not (getattr(r,'path',None)==path and 'GET' in (getattr(r,'methods',None) or set()))]
@@ -20,7 +20,7 @@ for _p in ('/','/health'): _drop(_p)
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'24.1','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V24.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
+    return {'status':'ok','version':'24.2','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V24.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
 
 @app.get("/v26",response_class=HTMLResponse)
 def trial_report():
@@ -61,7 +61,8 @@ def home():
     html = html.replace('const r=await fetch(url);', 'const r=await runAnalysis(url);', 1)
     html=html.replace('<div class="analyze-wrap">','<div class="analyze-wrap" style="flex-direction:column;align-items:stretch"><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets" style="width:auto" checked> Fotbal · minimum două piețe</label>',1)
     html=html.replace('<div id="out">','<div id="marketCoverage"></div><div id="out">',1)
-    html=html.replace('ENGINE v24.0','ENGINE v24.1')
+    html=html.replace('ENGINE v24.0','ENGINE v24.2').replace('engine v24.0','engine v24.2')
+    html=html.replace('<label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"', '<button type="button" class="analyze-main" style="margin-bottom:8px" onclick="onlyReports(this)">FOTBAL · ANALIZĂ FĂRĂ COTE</button><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"',1)
     return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))
 
 # Render runs one Uvicorn process. Keep a bounded, short-lived set of jobs
@@ -161,7 +162,8 @@ def analysis_status(key: str):
 
 CLIENT = r"""<script>
 function matchEvidence(box,data){
-  if(!data.ranking?.length)return;
+  const rows=data.reports||[];
+  if(!rows.length){line(box,'p',data.plan_notice||'Nu sunt fișe disponibile pentru perioada aleasă.');return;}
   const panel=document.createElement('section');
   panel.className='card';
   function line(parent,tag,text){
@@ -174,16 +176,45 @@ function matchEvidence(box,data){
   line(panel,'p','V = victorie · E = egal · Î = înfrângere. Cel mai recent rezultat este în dreapta. Date din aceeași competiție.');
   const ticket=data.suggested_combo?.matches||[];
   const pick=r=>ticket.find(t=>t.home===r.home&&t.away===r.away&&t.kickoff===r.kickoff);
-  const rows=[...data.ranking].sort((a,b)=>Number(!!pick(b))-Number(!!pick(a)));
-  const fmt=v=>Number(v).toLocaleString('ro-RO',{maximumFractionDigits:3});
+  line(panel,'p',rows.length+' meciuri · '+(data.hybrid?.started||0)+' deja începute · '+(data.insufficient_history||0)+' cu istoric insuficient. Filtrele biletului nu schimbă aceste estimări.');
+  if(data.plan_notice)line(panel,'p',data.plan_notice);
+  for(const err of data.analysis_errors||[])line(panel,'p',err.match+' · date indisponibile');
+  const pct=v=>Number(v).toLocaleString('ro-RO',{maximumFractionDigits:1})+'%';
+  const fmt=v=>(Number(v)||0).toLocaleString('ro-RO',{maximumFractionDigits:3});
   const signed=v=>(v>0?'+':'')+fmt(v);
   for(const r of rows){
     const d=r.model_diagnostics||{}, e=d.evidence;
-    if(!e)continue;
+    if(!e){
+      line(panel,'p',r.home+' – '+r.away+' · istoric insuficient ('+d.home_sample+' / '+d.away_sample+' meciuri, minimum 6 pentru fiecare echipă).');
+      continue;
+    }
     const card=document.createElement('details');
     const chosen=pick(r);
     line(card,'summary',(chosen?'Pe bilet · ':'')+r.home+' – '+r.away);
     const p=t=>line(card,'p',t);
+    const groups=r.scenarios||[];
+    const ordered=values=>[...values].sort((a,b)=>b[1]-a[1]);
+    const names={'1':r.home,'2':r.away,'X':'Egal'};
+    if(groups.length){
+      const ranks=ordered(groups[0][1]);
+      line(card,'strong',r.league+' · '+new Date(r.kickoff).toLocaleString('ro-RO',{timeZone:'Europe/Bucharest'}));
+      p('Rezultat estimat, în ordinea probabilității · '+ranks.map(([k,v])=>names[k]+' '+pct(v)).join(' / '));
+      if(ranks[0][1]<50)p('Niciun rezultat individual nu trece de 50%.');
+      for(const [label,values] of groups.slice(1)){
+        p(label+' · '+ordered(values).map(([k,v])=>k+' '+pct(v)).join(' / '));
+      }
+      const h=e.home.venue,a=e.away.venue;
+      if(h.n&&a.n){
+        const rate=(s,k)=>fmt(Math.round(s[k]/s.n*100)/100);
+        line(card,'strong','Atac și apărare pe teren propriu și în deplasare');
+        p(r.home+' marchează acasă în medie '+rate(h,'gf')+' goluri, iar '+r.away+' primește în deplasare '+rate(a,'ga')+'.');
+        p(r.away+' marchează în deplasare în medie '+rate(a,'gf')+' goluri, iar '+r.home+' primește acasă '+rate(h,'ga')+'.');
+      }
+      if(r.stat_lines?.length){
+        line(card,'strong','Frecvențe istorice din meciurile celor două echipe');
+        for(const x of r.stat_lines)p(x.label+' · '+x.hits+' din '+x.sample);
+      }
+    }
     const form=s=>s.n?s.form+' · '+s.gf+' marcate, '+s.ga+' primite ('+s.n+' meciuri)':'istoric insuficient';
     if(chosen)p(chosen.selection+' · '+fmt(chosen.ticket_probability)+'% estimat de model · cotă '+fmt(chosen.odds));
     for(const [name,side,venue] of [[r.home,e.home,'Acasă'],[r.away,e.away,'În deplasare']]){
@@ -229,6 +260,7 @@ function showMarkets(data){
   const box=document.getElementById('marketCoverage');
   if(!box)return;
   box.replaceChildren();
+  if(data?.analysis_only){matchEvidence(box,data);return;}
   if(!data?.market_coverage)return;
   const panel=document.createElement('details');
   const summary=document.createElement('summary');
@@ -291,6 +323,21 @@ async function metrics24(){
  }catch(e){el.textContent='Comparație indisponibilă momentan.';}
 }
 metrics24();
+async function onlyReports(btn){
+  const out=document.getElementById('out');
+  const date=document.querySelector('input[type=date]');
+  const days=document.getElementById('periodDays');
+  const params=new URLSearchParams({day:date.value,period_days:days?.value||1,sport:'football',analysis_only:'true'});
+  btn.disabled=true;
+  out.innerHTML='<div class="loading"><small>Se analizează echipele…</small></div>';
+  try{
+    const r=await runAnalysis('/api/analyze?'+params);
+    const body=await r.json();
+    if(!r.ok)throw Error(body.detail||'Analiza nu a putut fi finalizată.');
+    out.replaceChildren();
+    document.getElementById('marketCoverage').scrollIntoView({block:'start'});
+  }catch(e){out.textContent=e.message;}finally{btn.disabled=false;}
+}
 async function runAnalysis(url){
   if(document.getElementById('mixMarkets')?.checked)url+='&mixed_markets=true';
   document.getElementById('marketCoverage')?.replaceChildren();
@@ -325,7 +372,12 @@ async function runAnalysis(url){
       showMarkets(await r.json());
       return r;
     }
-    const {running,done,total,detailed} = await r.json();
+    const {running,done,total,detailed,context} = await r.json();
+    if(context || url.includes('analysis_only=true')){
+      note(context?'Se verifică situația din clasament și datele de lot…':'Se verifică istoricul · '+(done||0)+' / '+(total||'…'));
+      await wait(2500);
+      continue;
+    }
     note((total ? (done===total?'Se compară selecțiile':'Meciuri verificate '+done+'/'+total+' · cote detaliate '+detailed) : running?'Se încarcă programul':'Analiza așteaptă la rând')+' · '+Math.floor((Date.now()-started)/1000)+' s');
     await wait(2500);
   }

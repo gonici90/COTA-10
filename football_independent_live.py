@@ -227,6 +227,7 @@ def analyze(engine, f, history, odds):
     league=f.get('league') or {}; league=league if isinstance(league,dict) else {'name':str(league)}
     base={'fixture_id':f.get('id') or f.get('fixture_id'),'kickoff':datetime.fromtimestamp(ts,timezone.utc).isoformat(),'league':league.get('name',''),'country':league.get('country',''),'home':h.get('name','?'),'away':a.get('name','?'),'confidence':'scazuta','markets':[],'best_market':None,'best_value':None,'odds_markets':list(odds) if isinstance(odds,dict) else [],'analysis_basis':'TEAM DATA ONLY: form + home/away + goals + Elo + H2H; bookmaker odds used only after prediction','model_diagnostics':diag}
     if not model: return base
+    base["scenarios"]=match_evidence.scenarios(model)
     mx=engine._stage(odds.get('1x2') or odds.get('match_winner'))
     if mx:
         vals=[engine._num(mx.get(k)) for k in ('home','draw','away')]; bp=engine._devig_three(*vals)
