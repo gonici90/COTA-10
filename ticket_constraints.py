@@ -110,11 +110,50 @@ def _candidate_fixtures(rows, target, leg_odds_min=0, leg_odds_max=0):
     return fixtures
 
 
-def _balance(best, fixtures, low, high, leg_min, leg_max):
+def _search_mix(best, fixtures, low, high, leg_min, leg_max, min_legs, max_legs):
+    """Keep distinct states for alternatives, even when odds match a goal line."""
+    from football_markets import family
+    def other(x):
+        return family(x['market']) != 'Total goluri'
+    want = min(4, math.ceil(len(best[2])/4))
+    if len(best[2]) < 3 or sum(map(other,best[2])) >= want:
+        return best
+    # Search combinations of the baseline legs and alternative markets across
+    # all fixtures. Keeping one option per fixture prevents correlated doubles.
+    baseline = {id(x) for x in best[2]}
+    minimum = best[1] * .90
+    states = {(0,0,0): (1.,1.,[],1.)}
+    for options in fixtures:
+        candidates = [(x, int(other(x))) for x in options
+                      if (id(x) in baseline or other(x))
+                      and leg_min <= x['bookmaker_odds'] <= leg_max]
+        if not candidates:
+            continue
+        nxt = states.copy()
+        for (_,n,k),(odd,joint,path,peak) in states.items():
+            if n >= max_legs:
+                continue
+            for pick, extra in candidates:
+                price = pick['bookmaker_odds']
+                product = odd * price
+                prob = joint * pick['combo_prob']
+                if prob < minimum or product > high:
+                    continue
+                key = (round(math.log(product)*60),n+1,min(want,k+extra))
+                if key not in nxt or nxt[key][1] < prob:
+                    nxt[key]=(product,prob,path+[pick],max(peak,price))
+        states = nxt
+    def score(v):
+        return min(want,sum(map(other,v[2]))),v[1],-abs(v[0]-low)
+    return max([best]+[v for v in states.values()
+                       if min_legs <= len(v[2]) <= max_legs and low <= v[0] <= high],
+               key=score)
+
+
+def _balance(best, fixtures, low, high, leg_min, leg_max, minimum):
     """Try same-event replacements only when a family has a strict majority."""
     from collections import Counter
     from football_markets import family
-    minimum = best[1] * .95
     choices = {id(x): opts for opts in fixtures for x in opts}
     while len(best[2]) >= 3:
         path = best[2]
@@ -271,9 +310,13 @@ def build_combo(
 
     if strict_mode and all('model_diagnostics' in row for row in rows):
         original = best
-        best = _balance(best, fixtures, preferred_low if preferred else low,
-                        preferred_high if preferred else high, effective_leg_min, effective_leg_max)
-        diag['market_swaps'] = sum(a is not b for a,b in zip(original[2], best[2]))
+        mixed = _search_mix(original, fixtures, preferred_low if preferred else low,
+                            preferred_high if preferred else high, effective_leg_min,
+                            effective_leg_max, min_legs, max_legs)
+        best = _balance(mixed, fixtures, preferred_low if preferred else low,
+                        preferred_high if preferred else high, effective_leg_min, effective_leg_max, original[1]*.90)
+        before_ids = {id(x) for x in original[2]}
+        diag['market_swaps'] = sum(id(x) not in before_ids for x in best[2])
         diag['original_joint_pct'] = round(original[1]*100, 5)
     odd, joint, path, used_max_leg = best
     diag["max_leg_odds_used"] = round(used_max_leg, 2)

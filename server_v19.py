@@ -182,7 +182,7 @@ function showMarkets(data){
     row([name,v.before,v.eligible,v.selected]);
   }
   const note=document.createElement('p');
-  note.textContent='Număr de pronosticuri individuale. Filtrele de cotă și verificările modelului se aplică înainte de combinare. Schimbări pentru diversitate: '+(data.combo_diagnostics?.market_swaps||0);
+  note.textContent='Număr de pronosticuri individuale. Filtrele de cotă și verificările modelului se aplică înainte de combinare. Pentru diversitate, estimarea combinată poate scădea cu cel mult 10% relativ la varianta inițială. Selecții noi: '+(data.combo_diagnostics?.market_swaps||0);
   panel.append(table,note);
   box.append(panel);
 }

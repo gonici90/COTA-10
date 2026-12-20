@@ -25,3 +25,16 @@ def test_market_coverage(monkeypatch):
     assert build()[1]['market_swaps']==0
     for row in rows:row['markets']=row['markets'][:1]
     assert build()[1]['market_swaps']==0
+
+
+def test_cross_fixture_mix():
+    def option(name, p):
+        return dict(market=name, combo_prob=p, bookmaker_odds=1.6)
+    goals = [option('Over 1.5', .7) for _ in range(4)]
+    base = (1.6**4, .7**4, goals, 1.6)
+    fixtures = [[g] for g in goals] + [[option('GG', .67)]]
+    mixed = tc._search_mix(base, fixtures, 6, 7, 1, 1.7, 4, 4)
+    assert mixed[1] >= base[1]*.90
+    assert len(mixed[2]) == 4 and mixed[2][-1]['market']=='GG'
+    fixtures[-1][0]["bookmaker_odds"] = 1.71
+    assert tc._search_mix(base, fixtures, 6, 7, 1, 1.7, 4, 4) == base
