@@ -54,7 +54,7 @@ def home():
     response=server_v18.home(); html=response.body.decode('utf-8')
     html=html.replace('ENGINE v15.0','ENGINE v24.0').replace('engine v15.0','engine v24.0')
     html=html.replace('API PRO v15 MULTIMARKET: motorul nu mai caută doar solist. Pentru fiecare meci compară 1/X/2 și Over/Under pe goal-line atunci când istoricul Pro conține cota Bet365 reală. Toate piețele concurează în același optimizer; maximum o selecție pe meci, fără cote inventate și fără look-ahead.','V24.0 · Fotbal. Analiza și simularea folosesc același model și rezultatele din zilele UTC anterioare. Simularea folosește filtrele implicite, ligile din arhivă și cotele de închidere sau deschidere disponibile. Cotele și meciurile pot diferi de cele din analiza live.')
-    html=html.replace('<div id="out">','<section class="card" id="forecast24"><h3>Model adaptiv V24 · 1X2</h3><div id="metrics24">Se verifică arhiva…</div><p><a href="/goluri" style="color:#8ce4b4">Goluri · V24.3 vs V27 →</a></p><p><a href="/v26" style="color:#8ce4b4">V26 · Evaluare XGBoost →</a></p><a href="/precizie" style="color:#8ce4b4">Test V25 și precizie pe ligi →</a></section>'+cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
+    html=html.replace('<div id="out">','<section class="card" id="forecast24"><h3>Model adaptiv V24 · 1X2</h3><div id="metrics24">Se verifică arhiva…</div><p><a href="/goluri" style="color:#8ce4b4">Goluri · V24.3, V27 și V28 →</a></p><p><a href="/v26" style="color:#8ce4b4">V26 · Evaluare XGBoost →</a></p><a href="/precizie" style="color:#8ce4b4">Test V25 și precizie pe ligi →</a></section>'+cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
     from backtest_pro_multimarket import latest_review as audit
     note = '<p>V24 estimează rezultatul final (1, X sau 2). Un motor separat alege selecțiile biletelor.</p>'
     if audit and audit['groups'].get('total'):
@@ -259,6 +259,18 @@ function matchEvidence(box,data){
     line(card,'summary',(chosen?'Pe bilet · ':'')+r.home+' – '+r.away);
     const p=t=>line(card,'p',t);
     showReview(card,r,chosen,line,pct,fmt);
+    if(d.goals28){
+      const section=line(card,'details','');
+      line(section,'summary','Goluri · a doua estimare, V28 experimental');
+      ['Under 1.5','Under 2.5','Under 3.5','GG'].forEach((key,i)=>{
+        const original=r.comparisons?.find(m=>m.name===key);
+        if(!original)return;
+        const alt=d.goals28[i];
+        const label=['Sub 1,5','Sub 2,5','Sub 3,5','Ambele marchează'][i];
+        line(section,'p',label+' · model curent '+pct(original.pct)+' · V28 '+pct(alt)+((original.pct>=50)!==(alt>=50)?' · modele în dezacord':''));
+      });
+      line(section,'p','Estimări experimentale din arhiva de ligă. V28 nu decide selecțiile biletului.');
+    }
     const groups=r.scenarios||[];
     const ordered=values=>[...values].sort((a,b)=>b[1]-a[1]);
     const names={'1':r.home,'2':r.away,'X':'Egal'};

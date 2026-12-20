@@ -116,7 +116,7 @@ def prediction(lid,day,h,a,fid,history):
     return probabilities(m) if m else None
 
 
-def replay(lid,rows,today):
+def replay(lid,rows,today,paired=None):
     import hashlib
     floor=(today-timedelta(days=HORIZON)).isoformat()
     raw=sorted((r for r in rows if r['day']<today.isoformat()),key=lambda r:(r['day'],r['id']))
@@ -135,13 +135,22 @@ def replay(lid,rows,today):
         history=[f for f in matches if start<=f['date']<day]
         key=hashlib.sha256(json.dumps([history,batch],sort_keys=True).encode()).hexdigest()
         record=cache.get(day,{})
-        if record.get('hash')!=key:
+        ids=record.get('ids')
+        if record.get('hash')!=key or (ids is None and 0<len(record['items'])<len(batch)):
+            ids=[]
             items=[]
             for r in batch:
                 p=prediction(lid,day,r['h'],r['a'],r['id'],history)
                 if p:
+                    ids.append(r["id"])
                     items.append([p,outcome(r['x'],r['y'])])
-            record=updates[day]=dict(hash=key,items=items)
+            record=updates[day]=dict(hash=key,items=items,ids=ids)
+        if paired is not None:
+            if ids is None:
+                ids=[r['id'] for r in batch] if record['items'] else []
+            if len(ids)!=len(record['items']):
+                raise ValueError('incomplete fixture index')
+            paired.extend((day,lid,p,y,fid) for fid,(p,y) in zip(ids,record['items']))
         output.extend((day,lid,p,y) for p,y in record['items'])
     if updates:
         db._query("""INSERT INTO cota27_replay(version,lid,day,data)
@@ -177,9 +186,9 @@ def interval(rows,i):
     return diff[49],diff[1949]
 
 
-def prospective(learner,histories):
+def prospective(learner,histories,version=VERSION):
     db._query(SCHEMA)
-    todo=db._query(UPCOMING,(VERSION,),True)
+    todo=db._query(UPCOMING,(version,),True)
     items=[]
     for fid,lid,h,a,kickoff in (todo[0] if todo else []):
         if lid not in histories:
@@ -187,10 +196,12 @@ def prospective(learner,histories):
         day=datetime.fromisoformat(kickoff).astimezone(timezone.utc).date().isoformat()
         p=prediction(lid,day,h,a,fid,histories[lid])
         if p:
-            items.append(dict(fid=fid,lid=lid,h=h,a=a,kickoff=kickoff,p=[p,learner.predict(lid,p)]))
+            alt=learner.predict(lid,p) if version==VERSION else learner.estimate(lid,day,h,a)
+            if alt is not None:
+                items.append(dict(fid=fid,lid=lid,h=h,a=a,kickoff=kickoff,p=[p,alt]))
     if items:
-        db._query(SAVE,(VERSION,json.dumps(items,allow_nan=False)))
-    stored=db._query(RECORDED,(VERSION,),True)
+        db._query(SAVE,(version,json.dumps(items,allow_nan=False)))
+    stored=db._query(RECORDED,(version,),True)
     if not stored:
         return None,[]
     results={(str(f['id']),lid,f['teams']['home'],f['teams']['away'],f['date']):
@@ -219,6 +230,11 @@ def annotate(row,lid,day):
     ref=CURRENT
     if not ref or not day or day<ref[0] or lid not in ref[1]:
         return
+    import sys
+    model=getattr(sys.modules.get('goals28'),'CURRENT',None)
+    alt=model.estimate(lid,day,row['home'],row['away']) if model and row.get('home') and row.get('away') else None
+    if alt:
+        row['model_diagnostics']['goals28']=[round(p*100,1) for p in alt]
     for m in row.get('comparisons') or []:
         bucket=ref[2].get((m['name'],min(9,int(m['pct']//10))))
         if bucket:
@@ -234,14 +250,22 @@ def run(leagues,archives,today):
         names={str(l['id']):l.get('name') or str(l['id']) for l in leagues}
         history={}
         samples=[]
+        paired=[]
         for i,lid in enumerate(names):
             STATUS=f'Se verifică liga {i+1} din {len(names)}.'
-            examples,history[lid]=replay(lid,archives[lid]['rows'],today)
+            examples,history[lid]=replay(lid,archives[lid]['rows'],today,paired)
             samples.extend(examples)
         cutoff=(today-timedelta(days=TEST)).isoformat()
         learner,rows=evaluate(samples,cutoff)
         total,real=prospective(learner,history)
-        REPORT=render(rows,names,total,real,cutoff,today,len(samples)-len(rows))
+        STATUS='Se testează V28 pe două perioade.'
+        try:
+            import goals28
+            comparison=goals28.run({k:archives[k] for k in names},today,paired,history)
+        except Exception:
+            LOG.exception('Goals28 unavailable')
+            comparison='<p>V28 indisponibil momentan.</p>'
+        REPORT=comparison+'<h2>V27 · recalibrare</h2>'+render(rows,names,total,real,cutoff,today,len(samples)-len(rows))
         CURRENT=(today.isoformat(),set(names),reference_bins(rows))
         LOG.info('Goals27 n=%s saved=%s confirmed=%s under35=%s vs %s',len(rows),total,len(real),stats(rows,2,2),stats(rows,2,3))
     except Exception:
@@ -251,19 +275,19 @@ def run(leagues,archives,today):
         LOCK.release()
 
 
-def table(rows,markets=range(4),uncertainty=False):
+def table(rows,markets=range(4),uncertainty=False,version='27'):
     if not rows:
         return '<p>Se așteaptă rezultate confirmate.</p>'
     out='<table><tr><th>Scenariu</th><th>Versiune</th><th>Corecte</th><th>Precizie</th><th>Brier ↓</th></tr>'
     for i in markets:
-        for j,label in ((2,'24.3'),(3,'27')):
+        for j,label in ((2,'24.3'),(3,version)):
             s=stats(rows,i,j)
             out+=f"""<tr><td>{MARKETS[i].replace('Sub ','Sub/peste ')}</td><td>{label}</td><td>{s['hits']}/{s['n']}</td>
             <td>{100*s['hits']/s['n']:.1f}%</td><td>{s['brier']:.5f}</td></tr>"""
         ci=interval(rows,i) if uncertainty else None
         if ci:
-            verdict='avantaj neclar' if ci[0]<=0<=ci[1] else ('eroare mai mică la V27' if ci[1]<0 else 'eroare mai mare la V27')
-            out+=f'<tr><td colspan="5">Diferență Brier V27 − V24.3 · [{ci[0]:+.5f}, {ci[1]:+.5f}] · {verdict}</td></tr>'
+            verdict='avantaj neclar' if ci[0]<=0<=ci[1] else (f'eroare mai mică la V{version}' if ci[1]<0 else f'eroare mai mare la V{version}')
+            out+=f'<tr><td colspan="5">Diferență Brier V{version} − V24.3 · [{ci[0]:+.5f}, {ci[1]:+.5f}] · {verdict}</td></tr>'
     return out+'</table>'
 
 
@@ -303,7 +327,7 @@ def page():
     h2,a,summary{color:#8ce4b4}p{color:#bfd2cb}table{width:100%;border-collapse:collapse;font-size:clamp(11px,3vw,15px)}
     td,th{padding:9px 2px;text-align:right;border-bottom:1px solid #264437}
     td:first-child,th:first-child{text-align:left}summary{cursor:pointer;padding:9px 0}</style>
-    <a href="/">← COTA 10</a><h1>Goluri · V24.3 și V27</h1>
+    <a href="/">← COTA 10</a><h1>Goluri · V24.3, V27 și V28</h1>
     <p>V27 testează corecții separate pentru fiecare prag, în funcție de erorile anterioare din toate ligile și din liga curentă.
     Testul nu schimbă selecțiile biletului. Rezultatele se referă la evenimente individuale.</p>"""
     return header+(REPORT or '<meta http-equiv="refresh" content="20"><p>'+STATUS+'</p>')+'</html>'
