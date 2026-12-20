@@ -77,6 +77,7 @@ def analyze(
     leg_odds_max: float = Query(0.0, ge=0.0, le=100.0),
     mixed_markets: bool = False,
     analysis_only: bool = False,
+    use_v28: bool = False,
 ):
     sport = sport.lower().strip()
     if analysis_only and sport=='football':
@@ -104,7 +105,16 @@ def analyze(
     days = period_days
 
     if sport == "football":
-        result = market_engine.analyze_period(day, target, days, 200)
+        import football_independent_live as live
+        import goals28
+        candidate=goals28.CURRENT if use_v28 else None
+        if use_v28 and candidate is None:
+            raise HTTPException(409,'V28 se încarcă. Reîncearcă în câteva secunde sau debifează V28.')
+        token=live.ticket_model.set(candidate)
+        try:
+            result = market_engine.analyze_period(day, target, days, 200)
+        finally:
+            live.ticket_model.reset(token)
         result["sport"] = "football"
     elif sport == "soccer_extra":
         result = odds_sports.analyze_group("soccer", day, target, days)
@@ -133,6 +143,16 @@ def analyze(
         raise HTTPException(400, str(exc)) from exc
 
     if sport == 'football':
+        if use_v28:
+            rows=result.get('ranking',[])
+            used=[r for r in rows if r.get('model_diagnostics',{}).get('v28_used')]
+            sources=[]
+            for leg in (result.get('suggested_combo') or {}).get('matches',[]):
+                row=next((r for r in rows if all(r.get(k)==leg.get(k) for k in ('home','away','kickoff'))),{})
+                pick=next((p for p in row.get('markets',[]) if p['market']==leg['selection']),{})
+                sources.append(dict(home=leg['home'],away=leg['away'],selection=leg['selection'],
+                                    previous=pick.get('previous_pct'),current=pick.get('ticket_probability')))
+            result['v28_ticket']=dict(covered=len(used),total=len(rows),sources=sources)
         import football_markets
         bounds = result.get('ticket_constraints') or {}
         result['market_coverage'] = football_markets.coverage(
@@ -157,7 +177,7 @@ def analyze(
         result["ranking"] = sorted(visible, key=lambda row: row["top_market"]["ticket_probability"], reverse=True)
     result["period_days_selected"] = days
     result["period_days_is_custom"] = True
-    if sport == 'football' and days == 1 and not result.get('ticket_constraints'):
+    if sport == 'football' and days == 1 and not use_v28 and not result.get('ticket_constraints'):
         ticket_calibration.attach(result,day,target)
     result["internal_target"] = round(target, 3)
     return result

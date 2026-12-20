@@ -70,6 +70,7 @@ def home():
     html=html.replace('<div id="out">','<div id="marketCoverage"></div><div id="out">',1)
     html=html.replace('ENGINE v24.0','ENGINE v24.3').replace('engine v24.0','engine v24.3')
     html=html.replace('<label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"', '<button type="button" class="analyze-main" style="margin-bottom:8px" onclick="onlyReports(this)">FOTBAL · ANALIZĂ FĂRĂ COTE</button><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"',1)
+    html=html.replace('<label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"', '<label style="display:block;margin:6px 0"><input type="checkbox" id="useV28" style="width:auto" checked> Fotbal · V28 experimental pentru goluri și GG/NG</label><small>La totaluri între 1,5 și 3,5 și la ambele marchează, unde există istoric. Restul folosesc V24.3.</small><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"',1)
     return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))
 
 # Render runs one Uvicorn process. Keep a bounded, short-lived set of jobs
@@ -113,6 +114,9 @@ def _run(params, tracker):
             result = analyze(**params)
         finally:
             football_hybrid_patch.progress.reset(token)
+        if result.get('v28_ticket'):
+            v=result['v28_ticket']
+            logging.getLogger('uvicorn.error').info('V28 ticket covered=%s total=%s selected=%s legs=%s',v['covered'],v['total'],sum(x['previous'] is not None for x in v['sources']),len(v['sources']))
         logging.getLogger('uvicorn.error').info('Live coverage %s',tracker)
         logging.getLogger('uvicorn.error').info(
             'Analysis finished: days=%s attempted=%s seconds=%.1f',
@@ -263,13 +267,13 @@ function matchEvidence(box,data){
       const section=line(card,'details','');
       line(section,'summary','Goluri · a doua estimare, V28 experimental');
       ['Under 1.5','Under 2.5','Under 3.5','GG'].forEach((key,i)=>{
-        const original=r.comparisons?.find(m=>m.name===key);
+        const original=d.original_goals?{pct:100*d.original_goals[key]}:r.comparisons?.find(m=>m.name===key);
         if(!original)return;
         const alt=d.goals28[i];
         const label=['Sub 1,5','Sub 2,5','Sub 3,5','Ambele marchează'][i];
-        line(section,'p',label+' · model curent '+pct(original.pct)+' · V28 '+pct(alt)+((original.pct>=50)!==(alt>=50)?' · modele în dezacord':''));
+        line(section,'p',label+' · V24.3 '+pct(original.pct)+' · V28 '+pct(alt)+((original.pct>=50)!==(alt>=50)?' · modele în dezacord':''));
       });
-      line(section,'p','Estimări experimentale din arhiva de ligă. V28 nu decide selecțiile biletului.');
+      line(section,'p',d.v28_used?.length?'V28 folosit pe piețele acoperite.':'Estimări V28 pentru comparație.');
     }
     const groups=r.scenarios||[];
     const ordered=values=>[...values].sort((a,b)=>b[1]-a[1]);
@@ -341,6 +345,16 @@ function showMarkets(data){
   box.replaceChildren();
   if(data?.analysis_only){matchEvidence(box,data);return;}
   if(!data?.market_coverage)return;
+  const msg=t=>{const el=document.createElement('p');el.textContent=t;box.append(el);};
+  msg('Program · '+data.api_fixtures+' meciuri primite · '+data.attempted+' verificate · '+data.ranking.length+' cu piețe eligibile · '+(data.suggested_combo?.matches?.length||0)+' pe bilet.');
+  const v=data.v28_ticket;
+  if(v){
+    msg('V28 experimental · '+v.covered+' din '+v.total+' meciuri cu cote au avut piețe calculate de V28.'+(v.covered?'':' Se folosesc estimările V24.3.'));
+    for(const s of v.sources){
+      msg(s.home+' – '+s.away+' · '+(s.previous==null?'V24.3':'V28 '+s.current+'% (V24.3 estima '+s.previous+'%)'));
+    }
+  }else msg('Generator · V24.3');
+
   const panel=document.createElement('details');
   const summary=document.createElement('summary');
   summary.textContent='Piețe analizate · înainte și după filtre';
@@ -418,6 +432,7 @@ async function onlyReports(btn){
   }catch(e){out.textContent=e.message;}finally{btn.disabled=false;}
 }
 async function runAnalysis(url){
+  if(document.getElementById('useV28')?.checked&&!url.includes('analysis_only=true'))url+='&use_v28=true';
   if(document.getElementById('mixMarkets')?.checked)url+='&mixed_markets=true';
   document.getElementById('marketCoverage')?.replaceChildren();
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));

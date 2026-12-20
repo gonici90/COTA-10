@@ -199,6 +199,12 @@ def run():
                 if getattr(e,'status_code',0) in (401,403,429):
                     break
         if done==len(leagues) and done:
+            try:
+                import goals28
+                goals28.CURRENT=goals28.Model({str(l['id']):archives[str(l['id'])] for l in leagues},today)
+                log.info('V28 ready for ticket analysis')
+            except Exception:
+                log.exception('V28 startup failed')
             import forecast_audit
             forecast_audit.build(leagues,archives,today,game)
             try:

@@ -236,6 +236,8 @@ def annotate(row,lid,day):
     if alt:
         row['model_diagnostics']['goals28']=[round(p*100,1) for p in alt]
     for m in row.get('comparisons') or []:
+        if row.get('model_diagnostics',{}).get('original_goals'):
+            continue
         bucket=ref[2].get((m['name'],min(9,int(m['pct']//10))))
         if bucket:
             m['reference_bin']=bucket
@@ -329,5 +331,5 @@ def page():
     td:first-child,th:first-child{text-align:left}summary{cursor:pointer;padding:9px 0}</style>
     <a href="/">← COTA 10</a><h1>Goluri · V24.3, V27 și V28</h1>
     <p>V27 testează corecții separate pentru fiecare prag, în funcție de erorile anterioare din toate ligile și din liga curentă.
-    Testul nu schimbă selecțiile biletului. Rezultatele se referă la evenimente individuale.</p>"""
+    Generatorul folosește V28 pentru piețele acoperite când opțiunea V28 este bifată. Rezultatele se referă la evenimente individuale.</p>"""
     return header+(REPORT or '<meta http-equiv="refresh" content="20"><p>'+STATUS+'</p>')+'</html>'

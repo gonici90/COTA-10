@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 import backtest_pro_walkforward as wf
 import backtest_engine as bt
 
+from contextvars import ContextVar
+ticket_model = ContextVar('ticket_model', default=None)
 _HISTORY = {}
 TTL = 6 * 3600
 HISTORY_DAYS = wf.WARMUP_DAYS
@@ -226,6 +228,19 @@ def _append(out, name, p, odd, bookp, source):
                     recommendation_score=round(positive*100+max(-8,min(12,ev*100))*.08, 1)))
 
 
+def direct_probability(name, alt):
+    if name in ('GG','NG'):
+        return alt[3] if name=='GG' else 1-alt[3]
+    if not name.startswith(('Under ','Over ')):
+        return None
+    line=float(name.split()[1])
+    if not (1.5<=line<=3.5 and (line*4).is_integer()):
+        return None
+    # All results in the outer bins have identical settlement for this range.
+    a,b,c=alt[:3]
+    return _settlement([(1,a),(2,b-a),(3,c-b),(4,1-c)],line,name.startswith('Over '))
+
+
 def analyze(engine, f, history, odds):
     h,a=engine._teams(f); ts=engine._kickoff_ts(f); picks=[]
     model,diag=_independent_model(engine,f,history)
@@ -235,37 +250,62 @@ def analyze(engine, f, history, odds):
     hist=eligible_history(engine,f,history)
     grid=model['grid']
     base["scenarios"]=match_evidence.scenarios(model)
+    candidate=ticket_model.get()
+    alt=candidate.estimate(wf._league_key(f),wf._day(f),*wf._teams(f)) if candidate else None
+    diag['v28_used']=[]
+    if alt:
+        diag['goals28']=[round(p*100,1) for p in alt]
+        diag['original_goals']=dict(zip(('GG','Over 1.5','Over 2.5','Over 3.5'),review.rates(grid)[3:7]))
+        for k in (1,2,3):
+            diag['original_goals'][f'Under {k}.5']=1-diag['original_goals'][f'Over {k}.5']
+        for pos,q in zip((1,4,5,6),(alt[3],*alt[:3])):
+            values=base['scenarios'][pos][1]
+            values[0][1],values[1][1]=round(q*100,2),round((1-q)*100,2)
+    def append_pick(out,name,p,price,book,source):
+        adjusted=direct_probability(name,alt) if alt else None
+        if adjusted is None:
+            return _append(out,name,p,price,book,source)
+        n=len(out)
+        _append(out,name,adjusted,price,book,'V28 experimental + Bet365 price')
+        if len(out)>n:
+            diag['v28_used'].append(name)
+            out[-1]['previous_pct']=round(100*(p[0] if isinstance(p,tuple) else p),2)
     mx=engine._stage(odds.get('1x2') or odds.get('match_winner'))
     if mx:
         vals=[engine._num(mx.get(k)) for k in ('home','draw','away')]; bp=engine._devig_three(*vals)
         if bp:
-            for n,p,o,b in zip(('1','X','2'),(model['1'],model['X'],model['2']),vals,bp): _append(picks,n,p,o,b,'Independent team model + Bet365 price')
+            for n,p,o,b in zip(('1','X','2'),(model['1'],model['X'],model['2']),vals,bp): append_pick(picks,n,p,o,b,'Independent team model + Bet365 price')
     gm=engine._stage(odds.get('goal_line') or odds.get('goalline') or odds.get('goals') or odds.get('total_goals'))
     if gm:
         line=engine._num(gm.get('line')); over=engine._num(gm.get('over')); under=engine._num(gm.get('under')); bp=engine._devig_pair(over,under)
         if line is not None and bp:
-            lam=model['lh']+model['la']; _append(picks,f'Over {line:g}',_settlement(review.totals(grid),line,True),over,bp[0],'Independent goals model + Bet365 price'); _append(picks,f'Under {line:g}',_settlement(review.totals(grid),line,False),under,bp[1],'Independent goals model + Bet365 price')
+            lam=model['lh']+model['la']; append_pick(picks,f'Over {line:g}',_settlement(review.totals(grid),line,True),over,bp[0],'Independent goals model + Bet365 price'); append_pick(picks,f'Under {line:g}',_settlement(review.totals(grid),line,False),under,bp[1],'Independent goals model + Bet365 price')
     bm=engine._stage(odds.get('btts') or odds.get('both_teams_to_score'))
     if bm:
         yes,no=engine._num(bm.get('yes')),engine._num(bm.get('no')); bp=engine._devig_pair(yes,no)
         if bp:
-            py=review.rates(grid)[3]; _append(picks,'GG',py,yes,bp[0],'Independent goals model + Bet365 price'); _append(picks,'NG',1-py,no,bp[1],'Independent goals model + Bet365 price')
+            py=review.rates(grid)[3]; append_pick(picks,'GG',py,yes,bp[0],'Independent goals model + Bet365 price'); append_pick(picks,'NG',1-py,no,bp[1],'Independent goals model + Bet365 price')
     am=engine._stage(odds.get('asian_handicap') or odds.get('asian'))
     if am:
         line=engine._num(am.get('line')); oh=engine._num(am.get('home')); oa=engine._num(am.get('away')); bp=engine._devig_pair(oh,oa)
         if line is not None and bp:
             g=grid
             source = 'Independent team model + Bet365 price'
-            _append(picks, f'AH Home {line:+g}', _handicap(g, line, home=True),
+            append_pick(picks, f'AH Home {line:+g}', _handicap(g, line, home=True),
                     oh, bp[0], source)
-            _append(picks, f'AH Away {-line:+g}', _handicap(g, -line, home=False),
+            append_pick(picks, f'AH Away {-line:+g}', _handicap(g, -line, home=False),
                     oa, bp[1], source)
     base['stat_lines'] = football_markets.expand(
-        engine, f, hist, model, odds, picks, _append, _settlement)
+        engine, f, hist, model, odds, picks, append_pick, _settlement)
     common=dict(zip(('1','X','2','GG','Over 1.5','Over 2.5','Over 3.5'),review.rates(grid)))
     common['NG']=1-common['GG']
     for k in (1,2,3):
         common[f'Under {k}.5']=1-common[f'Over {k}.5']
+    if alt:
+        common.update(GG=alt[3],NG=1-alt[3])
+        for k,q in enumerate(alt[:3],1):
+            common[f'Under {k}.5']=q
+            common[f'Over {k}.5']=1-q
     common.update({p['market']:p['model_fraction'] for p in picks})
     base['comparisons']=review.evidence(hist,*wf._teams(f),common)
     picks.sort(key=lambda x: (x['model_fraction'], x['recommendation_score']), reverse=True)
