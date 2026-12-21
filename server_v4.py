@@ -64,6 +64,17 @@ def health():
     }
 
 
+def market_summary(row, usable, floor):
+    """Display one estimate per market family, retaining the complete filtered list."""
+    from football_markets import family
+    leaders = {}
+    for pick in usable:
+        if market_engine.price_allowed(pick, floor):
+            leaders.setdefault(family(pick['market']), pick)
+    row['summary_markets'] = list(leaders.values())
+    row['best_market'] = row['top_market'] = next(iter(leaders.values()), None)
+
+
 @app.get("/api/analyze")
 def analyze(
     day: str,
@@ -161,6 +172,8 @@ def analyze(
     if strict:
         result["minimum_probability"] = market_engine.FOOTBALL_MIN * 100
         result["minimum_leg_odds"] = leg_odds_min or None
+        if sport == 'football':
+            result['summary_floor'] = leg_odds_min or 1.15
         visible = []
         for row in result.get("ranking", []):
             row["markets"] = [p for p in row["markets"]
@@ -171,10 +184,12 @@ def analyze(
                 continue
             row["top_market"] = usable[0]
             row["best_market"] = usable[0]
+            if sport == 'football':
+                market_summary(row, usable, result['summary_floor'])
             row["best_value"] = next((p for p in usable if p.get("value")), None)
             visible.append(row)
         result["excluded_by_price"] = len(result.get("ranking", [])) - len(visible)
-        result["ranking"] = sorted(visible, key=lambda row: row["top_market"]["ticket_probability"], reverse=True)
+        result["ranking"] = sorted(visible, key=lambda row: (row["top_market"] or {}).get("ticket_probability", -1), reverse=True)
     result["period_days_selected"] = days
     result["period_days_is_custom"] = True
     if sport == 'football' and days == 1 and not use_v28 and not result.get('ticket_constraints'):

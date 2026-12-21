@@ -441,23 +441,29 @@ async function go(t,btn){
   }
 
   h+='<div class="section-title"><h2>Analiza piețelor</h2><span>'+esc((x.ranking||[]).length)+' evenimente</span></div>';
+  if(x.summary_floor)h+='<div class="panel">Rezumat de la cota '+esc(String(x.summary_floor).replace(".",","))+' · câte o estimare pentru fiecare tip de piață, în ordinea probabilității. Pragul de afișare nu modifică biletul. Lista extinsă respectă filtrele introduse.</div>';
   for(const m of (x.ranking||[])){
-   const b=m.best_market||m.top_market;if(!b)continue;
-   const pp=b.ticket_probability??b.probability,rr=risk(pp),sc=sportClass(m);
+   const b=m.best_market||m.top_market;
+   if(!b&&!m.summary_markets)continue;
+   const pp=b?.ticket_probability??b?.probability,rr=risk(pp),sc=sportClass(m);
    h+='<article class="match-card">';
-   h+='<div class="match-top"><div><div class="league">'+esc(m.league||'Competiție')+(m.kickoff?' • '+esc(fmtDate(m.kickoff)):'')+'</div><div class="match" style="margin-top:4px">'+esc(m.home)+' – '+esc(m.away)+'</div></div><div><span class="badge '+sc+'">'+esc(sc.toUpperCase())+'</span> <span class="badge '+rr[1]+'">'+rr[0]+'</span></div></div>';
-   h+='<div class="best"><div><div class="label">'+(m.best_market?'Estimare principală':'Doar informativ')+'</div><div class="best-pick">'+esc(marketName(b.market))+' @'+esc(b.bookmaker_odds)+'</div></div><div class="best-prob">'+esc(pp)+'%</div></div>';
+   h+='<div class="match-top"><div><div class="league">'+esc(m.league||'Competiție')+(m.kickoff?' • '+esc(fmtDate(m.kickoff)):'')+'</div><div class="match" style="margin-top:4px">'+esc(m.home)+' – '+esc(m.away)+'</div></div><div><span class="badge '+sc+'">'+esc(sc.toUpperCase())+'</span> '+(b?'<span class="badge '+rr[1]+'">'+rr[0]+'</span>':'')+'</div></div>';
+   if(b)h+='<div class="best"><div><div class="label">'+(m.best_market?'Estimare principală':'Doar informativ')+'</div><div class="best-pick">'+esc(marketName(b.market))+' @'+esc(b.bookmaker_odds)+'</div></div><div class="best-prob">'+esc(pp)+'%</div></div>';
+   else h+='<div class="meta">Nicio piață eligibilă în rezumat la pragul ales. Vezi lista de mai jos.</div>';
+   for(const q of (m.summary_markets||[]).slice(1)){
+    h+='<div class="market19"><span>'+esc(marketName(q.market))+'</span><b>'+esc(q.ticket_probability??q.probability)+'% · @'+esc(q.bookmaker_odds)+'</b></div>';
+   }
    h+='<div class="meta">';
    if(m.home_xg!==undefined&&m.away_xg!==undefined)h+='<span>Goluri estimate de model '+esc(m.home_xg)+' – '+esc(m.away_xg)+'</span>';
-   if(b.bookmaker)h+='<span>'+esc(b.bookmaker)+'</span>';
-   if(b.quote_count)h+='<span>'+esc(b.quote_count)+' surse</span>';
+   if(b?.bookmaker)h+='<span>'+esc(b.bookmaker)+'</span>';
+   if(b?.quote_count)h+='<span>'+esc(b.quote_count)+' surse</span>';
    if(m.model_diagnostics){
     const a=m.model_diagnostics;
     if(a.v24)h+='<span>V24 · '+a.v24.p.map((p,i)=>['Gazde','Egal','Oaspeți'][i]+' '+(100*p).toFixed(1)+'%').join(' · ')+' · '+esc(a.v24.n)+' meciuri, '+esc(a.v24.stats)+' cu statistici</span>';
     if(a.adaptive_1x2)h+='<span>V23 adaptiv 1X2 · '+a.adaptive_1x2.map((p,i)=>['Gazde','Egal','Oaspeți'][i]+' '+(100*p).toFixed(1)+'%').join(' · ')+' · antrenat pe '+esc(a.history_matches)+' meciuri din ligă</span>';
     h+='<span>Ultimele meciuri • '+esc(a.home_sample)+' gazde / '+esc(a.away_sample)+' oaspeți</span>';
     h+='<span>Directe • '+esc(a.h2h_matches)+'</span><span>Acoperire '+esc(m.confidence)+'</span>';
-    if(b.refunded_stake_pct>0)h+='<span>Rambursare medie estimată • '+esc(b.refunded_stake_pct)+'% din miză</span>';
+    if(b?.refunded_stake_pct>0)h+='<span>Rambursare medie estimată • '+esc(b.refunded_stake_pct)+'% din miză</span>';
    }else if(m.confidence)h+='<span>'+esc(m.confidence)+'</span>';
    h+='</div>';
    h+=stats19(m);
@@ -495,4 +501,3 @@ async function go(t,btn){
 </script>
 </body>
 </html>''')
-
