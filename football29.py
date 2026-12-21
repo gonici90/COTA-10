@@ -102,10 +102,16 @@ def compare(picks,base,settle,handicap):
         if key.startswith('AH '):
             p=handicap(base,float(key.split()[-1]),home=key.startswith('AH Home'))[0]
         if p is None:
+            pick['informational']=True
             continue
         pick['source']='V29'
         pick['league_pct']=round(100*p,2)
-        pick['delta_pp']=round(100*(pick['model_fraction']-p),2)
+        change=pick['model_fraction']-p
+        pick['delta_pp']=round(100*change,2)
+        # An operational abstention rule, not a significance test.
+        pick['informational']=change<.03 or pick['model_fraction']<.5
+        if key.startswith(('Over ','Under ')) and float(key.split()[1])>=4.5:
+            pick['informational']=True
 
 
 def audit(paired,history,today):
@@ -132,6 +138,7 @@ def audit(paired,history,today):
             continue
         out+=f'<h3>{lo} – {date.fromisoformat(hi)-timedelta(days=1)}</h3><p>Mereu sub 3,5 · {sum(r[4][2] for r in group)}/{len(group)}</p>'
         out+=ga.table(group,uncertainty=True,version='29')
+        logging.getLogger('uvicorn.error').info('Audit29 baseline %s under35=%s',lo,sum(r[4][2] for r in group))
         group4=[(p,y) for day,p,y in four if lo<=day<hi]
         hits=sum((p>=.5)==y for p,y in group4)
         naive=sum(y for p,y in group4)
@@ -141,3 +148,20 @@ def audit(paired,history,today):
             scores=[ga.stats(group,i,k) for k in (2,3)]
             logging.getLogger('uvicorn.error').info('Audit29 %s i=%s n=%s old/new=%s',lo,i,len(group),[(v['hits'],round(v['brier'],5)) for v in scores])
     return out
+
+
+def prospective(history):
+    import goal_audit as ga
+    class Trial:
+        def estimate(self,lid,day,h,a):
+            start=str(date.fromisoformat(day)-timedelta(days=wf.WARMUP_DAYS))
+            packets=(review.packet(f) for f in history[lid] if start<=f['date']<day)
+            m,_=estimate(packets,day,h,a,False)
+            return ga.probabilities(m) if m else None
+    n,confirmed=ga.prospective(Trial(),history,'v29.0')
+    import logging
+    logging.getLogger('uvicorn.error').info('V29 forward saved=%s confirmed=%s',n,len(confirmed))
+    if n is None:
+        return '<p>Stocarea V29 este indisponibilă.</p>'
+    return (f'<h2>V29 · înregistrate înainte de meci</h2><p>{n} prognoze salvate · {len(confirmed)} rezultate confirmate. Monitorizare zilnică pe programul ligilor din arhivă.</p>'
+            +ga.table(confirmed,uncertainty=True,version='29'))

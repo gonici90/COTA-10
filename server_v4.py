@@ -89,10 +89,15 @@ def analyze(
     mixed_markets: bool = False,
     analysis_only: bool = False,
     use_v28: bool = False,
+    use_v29: bool = False,
 ):
+    import football29
     sport = sport.lower().strip()
+    if use_v29 and sport=='football':
+        use_v28=False
     if analysis_only and sport=='football':
         import football_hybrid_patch
+        mode=football29.active.set(use_v29)
         token = football_hybrid_patch.report_only.set(True)
         try:
             result = market_engine.analyze_period(day, 10, period_days, 200)
@@ -100,6 +105,7 @@ def analyze(
             return result
         finally:
             football_hybrid_patch.report_only.reset(token)
+            football29.active.reset(mode)
     strict = sport in ("football", "mix")
     floor = max(market_engine.MIN_LEG_PRICE, leg_odds_min)
     if strict and leg_odds_max and leg_odds_max < floor:
@@ -121,11 +127,14 @@ def analyze(
         candidate=goals28.CURRENT if use_v28 else None
         if use_v28 and candidate is None:
             raise HTTPException(409,'V28 se încarcă. Reîncearcă în câteva secunde sau debifează V28.')
+        mode=football29.active.set(use_v29)
         token=live.ticket_model.set(candidate)
         try:
             result = market_engine.analyze_period(day, target, days, 200)
         finally:
             live.ticket_model.reset(token)
+            football29.active.reset(mode)
+        result["v29"]=use_v29
         result["sport"] = "football"
     elif sport == "soccer_extra":
         result = odds_sports.analyze_group("soccer", day, target, days)
@@ -180,6 +189,18 @@ def analyze(
                               if market_engine.price_allowed(p, floor, leg_odds_max)]
             row["markets"].sort(key=lambda p: p.get("model_fraction") or (p.get("ticket_probability") or p.get("probability") or 0) / 100, reverse=True)
             usable = [p for p in row["markets"] if market_engine.qualifies(p)]
+            if use_v29 and sport=='football':
+                # Keep the comparative report even when no event qualifies.
+                leaders={}
+                for pick in sorted(row['markets'],key=lambda p:p.get('delta_pp',-999),reverse=True):
+                    if not pick.get('suspicious') and pick.get('league_pct') is not None and market_engine.price_allowed(pick,result['summary_floor']):
+                        leaders.setdefault(football_markets.family(pick['market']),pick)
+                row['summary_markets']=list(leaders.values())
+                row['top_market']=row['best_market']=None
+                row['best_value']=None
+                if row['markets']:
+                    visible.append(row)
+                continue
             if not usable:
                 continue
             row["top_market"] = usable[0]
@@ -190,9 +211,11 @@ def analyze(
             visible.append(row)
         result["excluded_by_price"] = len(result.get("ranking", [])) - len(visible)
         result["ranking"] = sorted(visible, key=lambda row: (row["top_market"] or {}).get("ticket_probability", -1), reverse=True)
+    if sport=='football' and use_v29:
+        result['ranking'].sort(key=lambda row:row.get('kickoff') or '')
     result["period_days_selected"] = days
     result["period_days_is_custom"] = True
-    if sport == 'football' and days == 1 and not use_v28 and not result.get('ticket_constraints'):
+    if sport == 'football' and days == 1 and not use_v28 and not use_v29 and not result.get('ticket_constraints'):
         ticket_calibration.attach(result,day,target)
     result["internal_target"] = round(target, 3)
     return result

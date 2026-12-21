@@ -270,6 +270,7 @@ def run(leagues,archives,today):
         try:
             import football29
             comparison=football29.audit(paired,history,today)+comparison
+            comparison=football29.prospective(history)+comparison
         except Exception:
             LOG.exception('Audit29 unavailable')
             comparison='<p>V29 momentan indisponibil.</p>'+comparison

@@ -5,6 +5,7 @@ recent form, home/away scoring, league scoring environment, Elo and a small H2H 
 Bet365 prices are read only after prediction, to price markets / calculate EV / build tickets.
 """
 import math, time
+import football29
 import adaptive_1x2
 import football_markets
 import history_store
@@ -243,14 +244,20 @@ def direct_probability(name, alt):
 
 def analyze(engine, f, history, odds):
     h,a=engine._teams(f); ts=engine._kickoff_ts(f); picks=[]
-    model,diag=_independent_model(engine,f,history)
+    if football29.active.get():
+        hist=eligible_history(engine,f,history)
+        model,diag=football29.estimate([review.packet(g) for g in hist],wf._day(f),*wf._teams(f))
+    else:
+        model,diag=_independent_model(engine,f,history)
     league=f.get('league') or {}; league=league if isinstance(league,dict) else {'name':str(league)}
     base={'fixture_id':f.get('id') or f.get('fixture_id'),'kickoff':datetime.fromtimestamp(ts,timezone.utc).isoformat(),'league':league.get('name',''),'country':league.get('country',''),'home':h.get('name','?'),'away':a.get('name','?'),'confidence':'scazuta','markets':[],'best_market':None,'best_value':None,'odds_markets':list(odds) if isinstance(odds,dict) else [],'analysis_basis':'TEAM DATA ONLY: form + home/away + goals + Elo + H2H; bookmaker odds used only after prediction','model_diagnostics':diag}
+    if football29.active.get():
+        base['analysis_basis']='V29: empirical league scores adjusted for team form and opponents'
     if not model: return base
     hist=eligible_history(engine,f,history)
     grid=model['grid']
     base["scenarios"]=match_evidence.scenarios(model)
-    candidate=ticket_model.get()
+    candidate=None if football29.active.get() else ticket_model.get()
     alt=candidate.estimate(wf._league_key(f),wf._day(f),*wf._teams(f)) if candidate else None
     diag['v28_used']=[]
     if alt:
@@ -306,6 +313,11 @@ def analyze(engine, f, history, odds):
         for k,q in enumerate(alt[:3],1):
             common[f'Under {k}.5']=q
             common[f'Over {k}.5']=1-q
+    if football29.active.get():
+        football29.compare(picks,model['reference'],_settlement,_handicap)
+        for k in (4,5):
+            common[f'Under {k}.5']=sum(v for total,v in review.totals(grid) if total<=k)
+            common[f'Over {k}.5']=1-common[f'Under {k}.5']
     common.update({p['market']:p['model_fraction'] for p in picks})
     base['comparisons']=review.evidence(hist,*wf._teams(f),common)
     picks.sort(key=lambda x: (x['model_fraction'], x['recommendation_score']), reverse=True)
@@ -328,5 +340,5 @@ def install(engine, fd):
         f = normalized(engine, f)
         import stats24
         row = analyze(engine, f, _history(engine, fd, f), engine._odds_payload(f))
-        return stats24.attach(f,row)
+        return row if football29.active.get() else stats24.attach(f,row)
     engine.analyze_fixture = analyze_fixture

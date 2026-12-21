@@ -12,7 +12,7 @@ import cup_schedule
 app.include_router(cup_schedule.router)
 import football_archive
 app.include_router(football_archive.router)
-app.version='24.3'
+app.version='29.0'
 
 def _drop(path):
     app.router.routes[:]=[r for r in app.router.routes if not (getattr(r,'path',None)==path and 'GET' in (getattr(r,'methods',None) or set()))]
@@ -20,7 +20,7 @@ for _p in ('/','/health'): _drop(_p)
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'24.3','football_provider':'5DollarFootballAPI','live_model':'INDEPENDENT: recent form + home/away goals + league environment + Elo + H2H + validated opponent adjustment','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V24.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
+    return {'status':'ok','version':'29.0','football_provider':'5DollarFootballAPI','live_model':'V29 empirical scores, form and opponent adjustment (football UI)','odds_role':'PRICE/EV ONLY - never probability input','live_markets':['1','X','2','Goals Over/Under','BTTS','Asian Handicap','Corners','Cards','Fixed goals'],'backtest':'V24.0 shared football model and default optimizer','history_cutoff':'previous UTC days only'}
 
 @app.get("/goluri",response_class=HTMLResponse)
 def goals_report():
@@ -54,7 +54,7 @@ def home():
     response=server_v18.home(); html=response.body.decode('utf-8')
     html=html.replace('ENGINE v15.0','ENGINE v24.0').replace('engine v15.0','engine v24.0')
     html=html.replace('API PRO v15 MULTIMARKET: motorul nu mai caută doar solist. Pentru fiecare meci compară 1/X/2 și Over/Under pe goal-line atunci când istoricul Pro conține cota Bet365 reală. Toate piețele concurează în același optimizer; maximum o selecție pe meci, fără cote inventate și fără look-ahead.','V24.0 · Fotbal. Analiza și simularea folosesc același model și rezultatele din zilele UTC anterioare. Simularea folosește filtrele implicite, ligile din arhivă și cotele de închidere sau deschidere disponibile. Cotele și meciurile pot diferi de cele din analiza live.')
-    html=html.replace('<div id="out">','<section class="card" id="forecast24"><h3>Model adaptiv V24 · 1X2</h3><div id="metrics24">Se verifică arhiva…</div><p><a href="/goluri" style="color:#8ce4b4">Goluri · V24.3, V27 și V28 →</a></p><p><a href="/v26" style="color:#8ce4b4">V26 · Evaluare XGBoost →</a></p><a href="/precizie" style="color:#8ce4b4">Test V25 și precizie pe ligi →</a></section>'+cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
+    html=html.replace('<div id="out">','<section class="card" id="forecast24"><h3>Model adaptiv V24 · 1X2</h3><div id="metrics24">Se verifică arhiva…</div><p><a href="/goluri" style="color:#8ce4b4">Test V29 · comparație cu versiunile vechi →</a></p><p><a href="/v26" style="color:#8ce4b4">V26 · Evaluare XGBoost →</a></p><a href="/precizie" style="color:#8ce4b4">Test V25 și precizie pe ligi →</a></section>'+cup_schedule.PANEL+football_archive.PANEL+'<div id="out">',1)
     from backtest_pro_multimarket import latest_review as audit
     note = '<p>V24 estimează rezultatul final (1, X sau 2). Un motor separat alege selecțiile biletelor.</p>'
     if audit and audit['groups'].get('total'):
@@ -68,9 +68,10 @@ def home():
     html = html.replace('const r=await fetch(url);', 'const r=await runAnalysis(url);', 1)
     html=html.replace('<div class="analyze-wrap">','<div class="analyze-wrap" style="flex-direction:column;align-items:stretch"><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets" style="width:auto" checked> Fotbal · minimum două piețe</label>',1)
     html=html.replace('<div id="out">','<div id="marketCoverage"></div><div id="out">',1)
-    html=html.replace('ENGINE v24.0','ENGINE v24.3').replace('engine v24.0','engine v24.3')
+    html=html.replace('ENGINE v24.0','ENGINE v29.0').replace('engine v24.0','engine v29.0')
     html=html.replace('<label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"', '<button type="button" class="analyze-main" style="margin-bottom:8px" onclick="onlyReports(this)">FOTBAL · ANALIZĂ FĂRĂ COTE</button><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"',1)
-    html=html.replace('<label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"', '<label style="display:block;margin:6px 0"><input type="checkbox" id="useV28" style="width:auto" checked> Fotbal · V28 experimental pentru goluri și GG/NG</label><small>La totaluri între 1,5 și 3,5 și la ambele marchează, unde există istoric. Restul folosesc V24.3.</small><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"',1)
+    html=html.replace('<label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"', '<label style="display:block;margin:6px 0"><input type="checkbox" id="useV29" style="width:auto" checked> Fotbal · V29 experimental</label><small>Scoruri din ligă, formă și adversari. Debifează pentru comparație cu V24.3. Testul istoric privește meciuri individuale.</small><label style="display:block;margin:6px 0"><input type="checkbox" id="mixMarkets"',1)
+    html=html.replace('Safety-first • multi-sport','Fotbal · evaluare experimentală').replace('Fotbalul păstrează motorul Bet365.', 'La fotbal estimăm scorurile din istoricul ligii. Bet365 furnizează cotele.').replace('Fotbal și MIX · Pronosticuri în ordinea probabilității estimate','Fotbal · comparație între echipe și ligă')
     return HTMLResponse(html.replace('</body>', CLIENT + '</body>', 1))
 
 # Render runs one Uvicorn process. Keep a bounded, short-lived set of jobs
@@ -114,6 +115,8 @@ def _run(params, tracker):
             result = analyze(**params)
         finally:
             football_hybrid_patch.progress.reset(token)
+        if result.get('v29'):
+            logging.getLogger('uvicorn.error').info('V29 analyzed=%s displays=%s selections=%s',result.get('analyzed'),len(result['ranking']),len((result.get('suggested_combo') or {}).get('matches',[])))
         if result.get('v28_ticket'):
             v=result['v28_ticket']
             logging.getLogger('uvicorn.error').info('V28 ticket covered=%s total=%s selected=%s legs=%s',v['covered'],v['total'],sum(x['previous'] is not None for x in v['sources']),len(v['sources']))
@@ -223,6 +226,7 @@ function showReview(card,r,chosen,line,pct,fmt){
     add(entry,'summary',title(m.name)+' · '+pct(m.pct));
     explain(entry,m);
   }
+  if(r.model_diagnostics.engine29)return;
   const valid=review.validation;
   text('Meciuri similare în ligă · '+review.n+' · pondere în estimare '+pct(100*review.weight)+'. '+(valid?'Test pe '+valid.n+' meciuri ulterioare. Eroare Brier medie, mai mică este mai bună · bază '+valid.baseline+' / combinație testată '+valid.candidate+'.':'Istoric insuficient pentru validare. Se păstrează modelul de bază.'));
 }
@@ -255,6 +259,10 @@ function matchEvidence(box,data){
   for(const r of rows){
     const d=r.model_diagnostics||{}, e=d.evidence;
     if(!e){
+      if(d.engine29){
+        line(panel,'p',r.home+' – '+r.away+' · istoric insuficient. V29 cere 30 de meciuri în ligă și câte 6 pentru fiecare echipă.');
+        continue;
+      }
       line(panel,'p',r.home+' – '+r.away+' · istoric insuficient ('+d.home_sample+' / '+d.away_sample+' meciuri, minimum 6 pentru fiecare echipă).');
       continue;
     }
@@ -263,7 +271,7 @@ function matchEvidence(box,data){
     line(card,'summary',(chosen?'Pe bilet · ':'')+r.home+' – '+r.away);
     const p=t=>line(card,'p',t);
     showReview(card,r,chosen,line,pct,fmt);
-    if(d.goals28){
+    if(d.goals28&&!d.engine29){
       const section=line(card,'details','');
       line(section,'summary','Goluri · a doua estimare, V28 experimental');
       ['Under 1.5','Under 2.5','Under 3.5','GG'].forEach((key,i)=>{
@@ -308,11 +316,17 @@ function matchEvidence(box,data){
     line(card,'strong','Întâlniri directe');
     if(!e.meetings.length)p('Nicio întâlnire în istoricul disponibil pentru această ligă.');
     for(const m of [...e.meetings].reverse())p(m.date+' · '+m.home+' '+m.score+' '+m.away);
+    if(d.engine29){
+      line(card,'strong','V29 · profilul ligii');
+      p(d.history_matches+' partide anterioare · '+fmt(d.league_goals)+' goluri pe meci. Cel puțin 4 goluri în '+d.high_scores[0]+' partide și cel puțin 5 în '+d.high_scores[1]+'.');
+      p('Media estimată pentru acest meci · '+r.home+' '+fmt(r.home_xg)+' / '+r.away+' '+fmt(r.away_xg)+'. Istoricul ține cont de teren, adversari, șuturi pe poartă și xG când există. Întâlnirile directe sunt ponderate pentru a limita numărarea dublă.');
+    }else{
     line(card,'strong','Calculul golurilor înainte de comparația cu meciurile similare');
     p('Estimare inițială '+fmt(e.before)+' · corecție de formă '+signed(e.form_delta)+' · corecție H2H '+signed(e.direct_delta)+' · total de bază '+fmt(e.after)+'.');
     p('Goluri estimate · '+r.home+' '+fmt(r.home_xg)+' / '+r.away+' '+fmt(r.away_xg));
     p('Ajustarea H2H a diferenței dintre echipe · '+signed(d.h2h_goal_adjustment)+' pentru gazde, cu efect invers pentru oaspeți, înainte de ajustarea pe ligă.');
     p('Teste cronologice în ligă · '+e.validation+' meciuri. O corecție suplimentară de zero indică lipsa datelor, lipsa unui avantaj în test sau efect nul. Cornerele și cartonașele au calcule separate.');
+    }
     line(card,'strong','Miza în clasament');
     const st=r.standings;
     if(st){
@@ -346,9 +360,12 @@ function showMarkets(data){
   if(data?.analysis_only){matchEvidence(box,data);return;}
   if(!data?.market_coverage)return;
   const msg=t=>{const el=document.createElement('p');el.textContent=t;box.append(el);};
-  msg('Program · '+data.api_fixtures+' meciuri primite · '+data.attempted+' verificate · '+data.ranking.length+' cu piețe eligibile · '+(data.suggested_combo?.matches?.length||0)+' pe bilet.');
+  msg('Program · '+data.api_fixtures+' meciuri primite · '+data.attempted+' verificate · '+data.ranking.length+' afișate · '+(data.suggested_combo?.matches?.length||0)+' pe bilet.');
   const v=data.v28_ticket;
-  if(v){
+  if(data.v29){
+    msg('V29 · se compară cu nivelul de bază al ligii. Pentru simulare cerem minimum 50% estimat și cel puțin 3 puncte procentuale peste reper. Filtru experimental, fără garanție de precizie. Totalurile de la 4,5 în sus, cornerele și cartonașele sunt doar informative.');
+    if(!data.suggested_combo)msg('Nu s-a găsit un bilet în condițiile alese. Filtrele au rămas active.');
+  }else if(v){
     msg('V28 experimental · '+v.covered+' din '+v.total+' meciuri cu cote au avut piețe calculate de V28.'+(v.covered?'':' Se folosesc estimările V24.3.'));
     for(const s of v.sources){
       msg(s.home+' – '+s.away+' · '+(s.previous==null?'V24.3':'V28 '+s.current+'% (V24.3 estima '+s.previous+'%)'));
@@ -432,7 +449,7 @@ async function onlyReports(btn){
   }catch(e){out.textContent=e.message;}finally{btn.disabled=false;}
 }
 async function runAnalysis(url){
-  if(document.getElementById('useV28')?.checked&&!url.includes('analysis_only=true'))url+='&use_v28=true';
+  if(document.getElementById('useV29')?.checked)url+='&use_v29=true';
   if(document.getElementById('mixMarkets')?.checked)url+='&mixed_markets=true';
   document.getElementById('marketCoverage')?.replaceChildren();
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));

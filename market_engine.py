@@ -513,7 +513,7 @@ def qualifies(pick):
     p = pick.get('model_fraction')
     if p is None:
         p = (_num(pick.get('ticket_probability') or pick.get('probability')) or 0)/100
-    return (FOOTBALL_MIN < p <= 1 and not pick.get('suspicious')
+    return (FOOTBALL_MIN < p <= 1 and not pick.get('suspicious') and not pick.get('informational')
             and price_allowed(pick))
 
 
