@@ -267,6 +267,12 @@ def run(leagues,archives,today):
         except Exception:
             LOG.exception('Goals28 unavailable')
             comparison='<p>V28 indisponibil momentan.</p>'
+        try:
+            import football29
+            comparison=football29.audit(paired,history,today)+comparison
+        except Exception:
+            LOG.exception('Audit29 unavailable')
+            comparison='<p>V29 momentan indisponibil.</p>'+comparison
         REPORT=comparison+'<h2>V27 · recalibrare</h2>'+render(rows,names,total,real,cutoff,today,len(samples)-len(rows))
         CURRENT=(today.isoformat(),set(names),reference_bins(rows))
         LOG.info('Goals27 n=%s saved=%s confirmed=%s under35=%s vs %s',len(rows),total,len(real),stats(rows,2,2),stats(rows,2,3))
@@ -329,7 +335,7 @@ def page():
     h2,a,summary{color:#8ce4b4}p{color:#bfd2cb}table{width:100%;border-collapse:collapse;font-size:clamp(11px,3vw,15px)}
     td,th{padding:9px 2px;text-align:right;border-bottom:1px solid #264437}
     td:first-child,th:first-child{text-align:left}summary{cursor:pointer;padding:9px 0}</style>
-    <a href="/">← COTA 10</a><h1>Goluri · V24.3, V27 și V28</h1>
+    <a href="/">← COTA 10</a><h1>Goluri · V29 și modelele anterioare</h1>
     <p>V27 testează corecții separate pentru fiecare prag, în funcție de erorile anterioare din toate ligile și din liga curentă.
-    Generatorul folosește V28 pentru piețele acoperite când opțiunea V28 este bifată. Rezultatele se referă la evenimente individuale.</p>"""
+    V28 este o versiune experimentală anterioară. Rezultatele se referă la evenimente individuale.</p>"""
     return header+(REPORT or '<meta http-equiv="refresh" content="20"><p>'+STATUS+'</p>')+'</html>'
