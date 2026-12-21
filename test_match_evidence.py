@@ -64,9 +64,9 @@ class EvidenceTest(unittest.TestCase):
         target=fixture(13,'A','B')
         history=[fixture(i,'A','B',1,2) for i in range(10)]
         backend=SimpleNamespace(_teams=engine._teams,_grid=engine._grid,_pois=engine._pois,
-            _kickoff_ts=engine._kickoff_ts, _day_fixtures=lambda d:[target],_stage=engine._stage,
+            _kickoff_ts=engine._kickoff_ts, _day_fixtures=Mock(side_effect=AssertionError),_stage=engine._stage,
             build_combo=Mock(side_effect=AssertionError))
-        feed=SimpleNamespace(plan=lambda:{'bulk':True,'plan':'pro'},BUDGET=auto_data.BUDGET,
+        feed=SimpleNamespace(_fixtures=Mock(return_value=[target]),plan=lambda:{'bulk':True,'plan':'pro'},BUDGET=auto_data.BUDGET,
                              _get=Mock(side_effect=AssertionError))
         hybrid.install(backend,feed)
         token=hybrid.report_only.set(True)
@@ -79,6 +79,7 @@ class EvidenceTest(unittest.TestCase):
             self.assertEqual(len(report['reports'][0]['scenarios']),8)
             for title,items in report['reports'][0]['scenarios'][:-1]:
                 self.assertAlmostEqual(sum(x[1] for x in items),100,delta=.02)
+            feed._fixtures.assert_called_once_with(target['date'],False)
             feed._get.assert_not_called()
             backend.build_combo.assert_not_called()
         finally:

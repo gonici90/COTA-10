@@ -7,6 +7,7 @@ import football_independent_live as live
 from datetime import datetime, timedelta
 
 
+team_query = ContextVar("team_query",default="")
 report_only = ContextVar("report_only", default=False)
 progress = ContextVar("analysis_progress", default=None)
 
@@ -55,7 +56,13 @@ def install(engine, fd):
         for i in range(days):
             d = (start + timedelta(days=i)).isoformat()
             try:
-                got = engine._day_fixtures(d)
+                if report_only.get():
+                    got=fd._fixtures(d,False)
+                    key=match_evidence._key(team_query.get())
+                    if key:
+                        got=[f for f in got if any(key in match_evidence._key(t.get('name') or '') for t in engine._teams(f))]
+                else:
+                    got = engine._day_fixtures(d)
             except fd.ScanLimit:
                 notice = "Program parțial. Reia analiza pentru a continua."
                 break
@@ -93,7 +100,11 @@ def install(engine, fd):
                 if report_only.get():
                     normalized = live.normalized(engine, f)
                     hist = live._history(engine,fd,normalized,limited=not bulk)
-                    row = live.analyze(engine,normalized,hist,{})
+                    if live.football29.active.get():
+                        import football_home
+                        row=football_home.preview(engine,normalized,hist)
+                    else:
+                        row = live.analyze(engine,normalized,hist,{})
                 elif bulk:
                     requested += 1
                     try:
@@ -117,11 +128,11 @@ def install(engine, fd):
                     row = engine.analyze_fixture(dict(f,odds=prices,_pro_bulk_odds=True))
                 else:
                     row = live.individual_fixture(engine,fd,f)
-                if row.get('best_market') or (report_only.get() and row.get('scenarios')):
+                if row.get('best_market') or (report_only.get() and (row.get('verdict') or row.get('scenarios'))):
                     rows.append(row)
                 elif row.get('model_diagnostics',{}).get('reason'):
                     insufficient += 1
-                    skipped.append(dict(home=row['home'],away=row['away'],kickoff=row['kickoff'],
+                    skipped.append(dict(league=row.get('league',''),home=row['home'],away=row['away'],kickoff=row['kickoff'],
                                         model_diagnostics=row['model_diagnostics']))
                 else:
                     no_rows.append(row)
@@ -155,7 +166,7 @@ def install(engine, fd):
             tracker.update(done=attempt, total=len(fixtures), detailed=enriched)
         rows.sort(key=lambda x: (x.get("best_market") or {}).get("recommendation_score", 0), reverse=True)
         combo, combo_diag = (None,{}) if report_only.get() else engine.build_combo(rows, target)
-        keys=('home','away','league','kickoff','model_diagnostics','standings','squads',
+        keys=('verdict','home','away','league','kickoff','model_diagnostics','standings','squads',
               'home_xg','away_xg','stat_lines','scenarios','comparisons')
         reports=[{k:r[k] for k in keys if k in r} for r in rows+no_rows+skipped
                  if engine._kickoff_ts(r)>time.time()]
@@ -165,7 +176,7 @@ def install(engine, fd):
             "date": day,
             "days": days,
             "period_end": (start + timedelta(days=days - 1)).isoformat(),
-            "provider": "5DollarFootballAPI " + info["plan"].upper() + " + Bet365",
+            "provider": "5DollarFootballAPI " + info["plan"].upper() + ("" if report_only.get() else " + Bet365"),
             "plan_notice": notice,
             "schedule_summary": {
                 "plan": info["plan"], "matches": len(fs),

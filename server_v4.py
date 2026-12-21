@@ -90,20 +90,25 @@ def analyze(
     analysis_only: bool = False,
     use_v28: bool = False,
     use_v29: bool = False,
+    team: str = "",
 ):
     import football29
     sport = sport.lower().strip()
     if use_v29 and sport=='football':
         use_v28=False
+    if sport!='football':
+        raise HTTPException(400,'Sunt disponibile doar meciuri de fotbal.')
     if analysis_only and sport=='football':
         import football_hybrid_patch
         mode=football29.active.set(use_v29)
+        query=football_hybrid_patch.team_query.set(team.strip()[:100])
         token = football_hybrid_patch.report_only.set(True)
         try:
             result = market_engine.analyze_period(day, 10, period_days, 200)
             result.update(analysis_only=True,sport=sport)
             return result
         finally:
+            football_hybrid_patch.team_query.reset(query)
             football_hybrid_patch.report_only.reset(token)
             football29.active.reset(mode)
     strict = sport in ("football", "mix")
@@ -136,17 +141,6 @@ def analyze(
             football29.active.reset(mode)
         result["v29"]=use_v29
         result["sport"] = "football"
-    elif sport == "soccer_extra":
-        result = odds_sports.analyze_group("soccer", day, target, days)
-    elif sport == "tennis":
-        result = odds_sports.analyze_group("tennis", day, target, days)
-    elif sport == "basketball":
-        result = odds_sports.analyze_group("basketball", day, target, days)
-    elif sport == "mix":
-        result = odds_sports.analyze_mix(day, target, days)
-    else:
-        raise HTTPException(400, "Sport necunoscut")
-
     try:
         result = ticket_constraints.apply(
             result,

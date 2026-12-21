@@ -160,13 +160,14 @@ def _request(path, params=None):
     raise last or HTTPException(502, "5DollarFootballAPI indisponibil")
 
 def _ts(day, end=False):
-    d = datetime.fromisoformat(day).replace(tzinfo=timezone.utc) + (timedelta(days=1) if end else timedelta())
+    from zoneinfo import ZoneInfo
+    d = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo("Europe/Bucharest")) + (timedelta(days=1) if end else timedelta())
     return int(d.timestamp())
 
 def _fixtures(day, include_odds=True):
     # Pro supports include=odds on the bulk fixtures endpoint. This is the key upgrade:
     # one paginated request gives fixtures + Bet365 markets instead of one odds call/match.
-    params = {"start_time": _ts(day), "end_time": _ts(day, True), "status": "scheduled", "per_page": 50, "lang": "ro"}
+    params = {"start_time": _ts(day), "end_time": _ts(day, True)-1, "status": "scheduled", "per_page": 50, "lang": "ro"}
     if include_odds and plan()['bulk']:
         params["include"] = "odds"
     else:
